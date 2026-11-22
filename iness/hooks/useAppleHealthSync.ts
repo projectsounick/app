@@ -121,22 +121,27 @@ export function useAppleHealthSync(): UseHealthSyncReturn {
           // Use requestAnimationFrame to ensure it's non-blocking but still fast
           requestAnimationFrame(() => {
             setSyncStatus((prevStatus) => {
+              const now = new Date();
+              // On iOS, Apple Health permissions grant both steps and sleep together
               if (prevStatus) {
                 const updatedStatus: SyncStatus = {
                   ...prevStatus,
-                  ...(type === "steps" ? { stepSync: true, syncModalShown: true, lastSyncedStepsDate: new Date() } : {}),
-                  ...(type === "sleep" ? { sleepSync: true, syncModalShown: true, lastSyncedSleepDate: new Date() } : {}),
+                  stepSync: true,
+                  sleepSync: true,
+                  syncModalShown: true,
+                  lastSyncedStepsDate: prevStatus.lastSyncedStepsDate || now,
+                  lastSyncedSleepDate: prevStatus.lastSyncedSleepDate || now,
                 };
                 syncStatusRef.current = updatedStatus;
                 return updatedStatus;
               } else {
-                // If no status yet, create one
+                // If no status yet, create one enabling both
                 const newStatus: SyncStatus = {
                   syncModalShown: true,
-                  stepSync: type === "steps",
-                  sleepSync: type === "sleep",
-                  ...(type === "steps" ? { lastSyncedStepsDate: new Date() } : {}),
-                  ...(type === "sleep" ? { lastSyncedSleepDate: new Date() } : {}),
+                  stepSync: true,
+                  sleepSync: true,
+                  lastSyncedStepsDate: now,
+                  lastSyncedSleepDate: now,
                 };
                 syncStatusRef.current = newStatus;
                 return newStatus;
@@ -153,9 +158,16 @@ export function useAppleHealthSync(): UseHealthSyncReturn {
               // This prevents overwriting the immediate update
               if (mountedRef.current && status) {
                 setSyncStatus((prev) => {
-                  // If prev already has sync enabled, keep it (don't overwrite with backend)
+                  // If prev already has sync enabled, keep both enabled
                   if (prev && (prev.stepSync || prev.sleepSync)) {
-                    return prev;
+                    const merged: SyncStatus = {
+                      ...status,
+                      stepSync: true,
+                      sleepSync: true,
+                      syncModalShown: true,
+                    };
+                    syncStatusRef.current = merged;
+                    return merged;
                   }
                   // Otherwise use backend status
                   syncStatusRef.current = status;

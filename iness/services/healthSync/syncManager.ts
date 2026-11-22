@@ -177,9 +177,25 @@ export async function syncDataType(
         await new Promise(resolve => setTimeout(resolve, 100));
         
         console.log(`${LOG_PREFIX.SYNC} Starting background historical data fetch for ${type}...`);
-        const data = await HealthKit.getHistoricalData(type, startDate, endDate);
+        let stepsData: any[] = [];
+        let sleepData: any[] = [];
 
-        if (data.length === 0) {
+        if (platform === "ios") {
+          // On iOS, HealthKit provides permissions for both Steps and SleepAnalysis together
+          const [stepsResult, sleepResult] = await Promise.all([
+            HealthKit.getHistoricalSteps(startDate, endDate).catch(() => []),
+            HealthKit.getHistoricalSleep(startDate, endDate).catch(() => []),
+          ]);
+          stepsData = stepsResult;
+          sleepData = sleepResult;
+        } else {
+          const data = await HealthKit.getHistoricalData(type, startDate, endDate);
+          if (type === "steps") stepsData = data;
+          else if (type === "sleep") sleepData = data;
+        }
+
+        const totalEntries = stepsData.length + sleepData.length;
+        if (totalEntries === 0) {
           // If this is the first sync attempt and we got no data, 
           // user might have denied permissions
           const isFirstSync = !lastSyncDate;
@@ -193,19 +209,20 @@ export async function syncDataType(
           return;
         }
 
-        console.log(`${LOG_PREFIX.SYNC} Fetched ${data.length} historical ${type} entries in background`);
+        console.log(`${LOG_PREFIX.SYNC} Fetched ${stepsData.length} steps and ${sleepData.length} sleep entries in background`);
 
         // Prepare payload
         const payload: SyncPayload = {};
-        if (type === "steps") {
-          payload.steps = data;
-        } else if (type === "sleep") {
-          payload.sleep = data;
+        if (stepsData.length > 0) {
+          payload.steps = stepsData;
+        }
+        if (sleepData.length > 0) {
+          payload.sleep = sleepData;
         }
 
         // Get timezone offset and sync to backend IN BACKGROUND
         const timezoneOffset = new Date().getTimezoneOffset();
-        syncToBackendInBackground(payload, platform, data.length, type, timezoneOffset);
+        syncToBackendInBackground(payload, platform, totalEntries, type, timezoneOffset);
       } catch (error: any) {
         console.error(`${LOG_PREFIX.SYNC} Error in background historical sync for ${type}:`, error);
       }
@@ -266,12 +283,12 @@ function syncToBackendInBackground(
             const now = new Date();
             
             // Set sync flags and lastSyncDate based on what was synced
-            if (payload.steps) {
+            if (platform === "ios" || payload.steps) {
               userData.healthSync.stepSync = true;
               userData.healthSync.syncModalShown = true;
               userData.healthSync.lastSyncedStepsDate = now.toISOString();
               // Find today's steps value from payload
-              const todaySteps = payload.steps.find((entry) => {
+              const todaySteps = payload.steps?.find((entry) => {
                 const entryDate = new Date(entry.date);
                 const today = new Date();
                 return entryDate.toDateString() === today.toDateString();
@@ -280,12 +297,12 @@ function syncToBackendInBackground(
                 userData.healthSync.lastSyncedStepsValue = todaySteps.value;
               }
             }
-            if (payload.sleep) {
+            if (platform === "ios" || payload.sleep) {
               userData.healthSync.sleepSync = true;
               userData.healthSync.syncModalShown = true;
               userData.healthSync.lastSyncedSleepDate = now.toISOString();
               // Find today's sleep value from payload
-              const todaySleep = payload.sleep.find((entry) => {
+              const todaySleep = payload.sleep?.find((entry) => {
                 const entryDate = new Date(entry.date);
                 const today = new Date();
                 return entryDate.toDateString() === today.toDateString();

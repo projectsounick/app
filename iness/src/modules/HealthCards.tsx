@@ -384,7 +384,7 @@ function HealthDashboardContent({
     }
 
     setSyncingMetric("steps");
-    setSnackbarMsg("Syncing steps...");
+    setSnackbarMsg(Platform.OS === "ios" ? "Syncing with Apple Health..." : "Syncing steps...");
     setSnackbarVisible(true);
 
     // Start sync in background (don't await)
@@ -396,11 +396,16 @@ function HealthDashboardContent({
           // Refresh tracking data from backend
           try {
             const response = await trackService.getCurrentDayTrackData();
-            if (response.success && response.data?.steps) {
-              dispatch(updateTrackingField({ type: "steps", data: response.data.steps }));
+            if (response.success && response.data) {
+              if (response.data.steps) {
+                dispatch(updateTrackingField({ type: "steps", data: response.data.steps }));
+              }
+              if (response.data.sleep) {
+                dispatch(updateTrackingField({ type: "sleep", data: response.data.sleep }));
+              }
             }
           } catch {}
-          setSnackbarMsg("Steps synced successfully!");
+          setSnackbarMsg(Platform.OS === "ios" ? "Apple Health synced successfully!" : "Steps synced successfully!");
         } else {
           setSnackbarMsg("Steps sync failed. Please try again.");
         }
@@ -498,7 +503,7 @@ function HealthDashboardContent({
     }
 
     setSyncingMetric("sleep");
-    setSnackbarMsg("Syncing sleep...");
+    setSnackbarMsg(Platform.OS === "ios" ? "Syncing with Apple Health..." : "Syncing sleep...");
     setSnackbarVisible(true);
 
     // Start sync in background (don't await)
@@ -509,11 +514,16 @@ function HealthDashboardContent({
         if (result.success) {
           try {
             const response = await trackService.getCurrentDayTrackData();
-            if (response.success && response.data?.sleep) {
-              dispatch(updateTrackingField({ type: "sleep", data: response.data.sleep }));
+            if (response.success && response.data) {
+              if (response.data.steps) {
+                dispatch(updateTrackingField({ type: "steps", data: response.data.steps }));
+              }
+              if (response.data.sleep) {
+                dispatch(updateTrackingField({ type: "sleep", data: response.data.sleep }));
+              }
             }
           } catch {}
-          setSnackbarMsg("Sleep synced successfully!");
+          setSnackbarMsg(Platform.OS === "ios" ? "Apple Health synced successfully!" : "Sleep synced successfully!");
         } else {
           setSnackbarMsg("Sleep sync failed. Please try again.");
         }
@@ -532,6 +542,23 @@ function HealthDashboardContent({
 
   return (
     <View style={styles.container} accessibilityRole="summary">
+      {/* Overlay loader when syncing health data to eliminate card shaking/jumping */}
+      {syncingMetric !== null && (
+        <View
+          style={styles.syncOverlay}
+          pointerEvents="auto"
+          accessibilityRole="progressbar"
+          accessibilityLabel="Syncing health data"
+        >
+          <View style={styles.syncOverlayContent}>
+            <ActivityIndicator size="large" color={theme.colors.secondPrimary} />
+            <Text style={styles.syncOverlayText}>
+              {Platform.OS === "ios" ? "Syncing with Apple Health..." : "Syncing Health Data..."}
+            </Text>
+          </View>
+        </View>
+      )}
+
       {/* Row with Steps & Sleep */}
       <View
         style={styles.metricCardsRow}
@@ -997,7 +1024,7 @@ const getStyles = (theme: any, compact: boolean) =>
     metricCard: {
       flex: compact ? undefined : 1,
       width: compact ? "100%" : undefined,
-      minHeight: 100,
+      minHeight: 114,
       backgroundColor: theme.colors.background,
       borderRadius: 20,
       padding: 12,
@@ -1009,7 +1036,40 @@ const getStyles = (theme: any, compact: boolean) =>
       borderWidth: 1,
       borderColor: theme.colors.border,
     },
-    metricCardWithSync: { minHeight: 120 },
+    metricCardWithSync: { minHeight: 114 },
+    syncOverlay: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      backgroundColor: "rgba(0,0,0,0.4)",
+      borderRadius: 20,
+      justifyContent: "center",
+      alignItems: "center",
+      zIndex: 999,
+      elevation: 8,
+    },
+    syncOverlayContent: {
+      paddingVertical: 14,
+      paddingHorizontal: 20,
+      backgroundColor: theme.colors.backgroundCard || theme.colors.background,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      shadowColor: theme.colors.black,
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.15,
+      shadowRadius: 6,
+      elevation: 4,
+    },
+    syncOverlayText: {
+      marginTop: 8,
+      fontSize: theme.fontSizes.small,
+      fontFamily: theme.fonts.medium,
+      color: theme.colors.text,
+      textAlign: "center",
+    },
     waterCard: {
       marginTop: 8,
       backgroundColor: theme.colors.background,

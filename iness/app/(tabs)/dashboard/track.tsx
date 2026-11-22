@@ -659,26 +659,34 @@ export default function TrackingGraphPage() {
     dispatch(setTotalTrackData(allData));
   }, [monthDataMap, dispatch]);
 
-  // ✅ Fetch data when month changes OR on initial mount (runs after navigation animation finishes)
+  // ✅ Fetch data when month changes OR on initial mount
   useEffect(() => {
-    const task = InteractionManager.runAfterInteractions(() => {
-      const monthKey = currentMonth.format("YYYY-MM");
-      
-      // Show shimmer when month changes
-      setLoading(true);
-      
-      // Use refs to check without causing dependency issues
-      if (!loadedMonthsRef.current.has(monthKey) && !loadingMonthsRef.current.has(monthKey)) {
-        fetchDataForMonth(currentMonth);
-      } else {
-        // Data already loaded, hide shimmer after brief delay for smooth transition
-        setTimeout(() => {
-          setLoading(false);
-        }, 150);
-      }
-    });
+    const monthKey = currentMonth.format("YYYY-MM");
 
-    return () => task.cancel();
+    // Check if we already have data for this month in Redux totalTrackData
+    const hasCachedData =
+      totalTrackData &&
+      totalTrackData.length > 0 &&
+      totalTrackData.some((entry) => {
+        const dateStr =
+          entry.steps?.date || entry.sleep?.date || entry.water?.date;
+        return dateStr ? normalizeDate(dateStr).startsWith(monthKey) : false;
+      });
+
+    // Only show full loading shimmer if we don't have any cached data for this month
+    if (!hasCachedData && !loadedMonthsRef.current.has(monthKey)) {
+      setLoading(true);
+    } else {
+      setLoading(false);
+    }
+
+    // Fetch immediately without blocking on InteractionManager
+    if (
+      !loadedMonthsRef.current.has(monthKey) &&
+      !loadingMonthsRef.current.has(monthKey)
+    ) {
+      fetchDataForMonth(currentMonth);
+    }
   }, [monthOffset, fetchDataForMonth]);
 
   const { sleepData, stepsData, waterData } = useMemo(() => {
@@ -840,7 +848,7 @@ export default function TrackingGraphPage() {
     fadeAnim.setValue(0);
     Animated.timing(fadeAnim, {
       toValue: 1,
-      duration: 1000,
+      duration: 200,
       useNativeDriver: true,
     }).start();
   }, [selectedTab, monthOffset]);
