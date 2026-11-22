@@ -402,46 +402,122 @@ function SessionCalendarContent({
               )}
             </View>
 
-            <TouchableOpacity
-              onPress={() => {
-                onClose();
-                safeRouter.navigate({
-                  pathname: "/dashboard/sessionWorkoutTracking" as any,
-                  params: {
-                    sessionId: session._id,
-                    sessionDate: session.sessionDate,
-                    trainerName: session.trainer?.name || "",
-                  },
-                });
-              }}
-              style={{
-                backgroundColor: theme.colors.secondPrimary,
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "center",
-                paddingVertical: 10,
-                borderRadius: 10,
-                marginTop: 4,
-              }}
-            >
-              <MaterialCommunityIcons
-                name="clipboard-check-outline"
-                size={18}
-                color="#FFFFFF"
-                style={{ marginRight: 6 }}
-              />
-              <Text
-                style={{
-                  color: "#FFFFFF",
-                  fontWeight: "700",
-                  fontSize: theme.fontSizes.regularSmall,
+            {session.workoutProgress?.isFullyCompleted || session.workoutProgress?.completionPercentage === 100 ? (
+              <TouchableOpacity
+                onPress={() => {
+                  onClose();
+                  safeRouter.navigate({
+                    pathname: "/dashboard/sessionWorkoutTracking" as any,
+                    params: {
+                      sessionId: session._id,
+                      sessionDate: session.sessionDate,
+                      trainerName: session.trainer?.name || "",
+                      trainerId: session.trainerId || session.trainer?._id || "",
+                    },
+                  });
                 }}
+                activeOpacity={0.85}
+                style={{
+                  backgroundColor: isDark ? "rgba(46, 125, 50, 0.2)" : "#E8F5E9",
+                  borderColor: isDark ? "#2E7D32" : "#A5D6A7",
+                  borderWidth: 1.5,
+                  borderRadius: 12,
+                  paddingVertical: 12,
+                  paddingHorizontal: 14,
+                  marginTop: 6,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Workout Completed banner"
               >
-                {session.workoutProgress?.isFullyCompleted
-                  ? "View Completed Workout"
-                  : "Track Workout"}
-              </Text>
-            </TouchableOpacity>
+                <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
+                  <View
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: 16,
+                      backgroundColor: "#2E7D32",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      marginRight: 10,
+                    }}
+                  >
+                    <Ionicons name="checkmark-done" size={18} color="#FFFFFF" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={{
+                        color: isDark ? "#81C784" : "#1B5E20",
+                        fontSize: theme.fontSizes.regularSmall,
+                        fontFamily: theme.fonts.bold,
+                        fontWeight: "700",
+                      }}
+                    >
+                      Workout Completed 🎉
+                    </Text>
+                    <Text
+                      style={{
+                        color: isDark ? theme.colors.textSecondary : "#2E7D32",
+                        fontSize: 11,
+                        fontFamily: theme.fonts.regular,
+                        marginTop: 1,
+                      }}
+                    >
+                      {session.workoutProgress?.totalExercises || (session.workouts?.length || 0)} exercises finished • Tap to review
+                    </Text>
+                  </View>
+                </View>
+                <Ionicons
+                  name="chevron-forward"
+                  size={18}
+                  color={isDark ? "#81C784" : "#2E7D32"}
+                />
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                onPress={() => {
+                  onClose();
+                  safeRouter.navigate({
+                    pathname: "/dashboard/sessionWorkoutTracking" as any,
+                    params: {
+                      sessionId: session._id,
+                      sessionDate: session.sessionDate,
+                      trainerName: session.trainer?.name || "",
+                      trainerId: session.trainerId || session.trainer?._id || "",
+                    },
+                  });
+                }}
+                style={{
+                  backgroundColor: theme.colors.secondPrimary,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  paddingVertical: 10,
+                  borderRadius: 10,
+                  marginTop: 4,
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Track Workout"
+              >
+                <MaterialCommunityIcons
+                  name="clipboard-check-outline"
+                  size={18}
+                  color="#FFFFFF"
+                  style={{ marginRight: 6 }}
+                />
+                <Text
+                  style={{
+                    color: "#FFFFFF",
+                    fontWeight: "700",
+                    fontSize: theme.fontSizes.regularSmall,
+                  }}
+                >
+                  Track Workout
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
 

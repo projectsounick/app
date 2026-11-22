@@ -15,6 +15,10 @@ import { safeRouter } from "@/src/utils/safeRouter";
 import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
 import { sessionWorkoutService } from "@/src/services/sessionWorkout.service";
 import * as Haptics from "expo-haptics";
+import { useDispatch } from "react-redux";
+import { createStreak } from "@/src/services/streaks.service";
+import { setStreakData } from "@/Slices/streakSlice";
+import { asyncStorageUtils } from "@/utils/asyncStorageUtils";
 
 interface ExerciseItem {
   _id: string;
@@ -42,15 +46,18 @@ interface ProgressRecord {
 export default function SessionWorkoutTrackingScreen() {
   const theme = useGlobalTheme();
   const { isDark } = useTheme();
+  const dispatch = useDispatch();
   const params = useLocalSearchParams<{
     sessionId?: string;
     sessionDate?: string;
     trainerName?: string;
+    trainerId?: string;
   }>();
 
   const sessionId = params.sessionId as string;
   const sessionDate = params.sessionDate as string;
-  const trainerName = params.trainerName as string;
+  const initialTrainerName = params.trainerName as string;
+  const initialTrainerId = params.trainerId as string;
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -58,6 +65,20 @@ export default function SessionWorkoutTrackingScreen() {
   const [progress, setProgress] = useState<ProgressRecord | null>(null);
   const [completedMap, setCompletedMap] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
+  const [trainerIdState, setTrainerIdState] = useState<string>(initialTrainerId || "");
+  const [trainerNameState, setTrainerNameState] = useState<string>(initialTrainerName || "");
+
+  // Award daily streak for workout completion if not already awarded today
+  const awardWorkoutStreak = useCallback(async () => {
+    try {
+      const streakResp = await createStreak();
+      if (streakResp?.success && streakResp.data) {
+        dispatch(setStreakData(streakResp.data));
+      }
+    } catch (e) {
+      console.error("Failed to update streak after workout:", e);
+    }
+  }, [dispatch]);
 
   // Fetch session workout and user progress
   const fetchProgress = useCallback(async () => {
@@ -74,6 +95,15 @@ export default function SessionWorkoutTrackingScreen() {
       if (res?.success && res.data) {
         const items = res.data.workoutItems || [];
         const prog = res.data.progress;
+
+        if (res.data.session?.trainerId) {
+          setTrainerIdState(res.data.session.trainerId);
+        } else if (res.data.session?.trainer?._id) {
+          setTrainerIdState(res.data.session.trainer._id);
+        }
+        if (res.data.session?.trainer?.name) {
+          setTrainerNameState(res.data.session.trainer.name);
+        }
 
         setWorkoutItems(items);
         setProgress(prog);
@@ -112,6 +142,7 @@ export default function SessionWorkoutTrackingScreen() {
     const total = workoutItems.length;
     const completedCount = Object.values(updatedMap).filter(Boolean).length;
     const pct = total > 0 ? Math.round((completedCount / total) * 100) : 0;
+    const isNowAllDone = total > 0 && completedCount === total;
 
     setProgress((prev) =>
       prev
@@ -119,10 +150,15 @@ export default function SessionWorkoutTrackingScreen() {
             ...prev,
             completedCount,
             completionPercentage: pct,
-            isFullyCompleted: total > 0 && completedCount === total,
+            isFullyCompleted: isNowAllDone,
           }
         : null
     );
+
+    // If all exercises are now completed, award daily streak
+    if (isNowAllDone) {
+      awardWorkoutStreak();
+    }
 
     try {
       const res = await sessionWorkoutService.updateWorkoutExerciseProgress(
@@ -154,6 +190,9 @@ export default function SessionWorkoutTrackingScreen() {
         setCompletedMap(allCompletedMap);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
 
+        // Award streak for completing workout
+        awardWorkoutStreak();
+
         Alert.alert(
           "Workout Completed! 🎉",
           "Awesome work! Your workout has been saved as 100% completed."
@@ -165,6 +204,31 @@ export default function SessionWorkoutTrackingScreen() {
       Alert.alert("Error", err?.message || "Failed to complete workout");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  // Inform Trainer via Trainer Chat with pre-defined message
+  const handleInformTrainer = async () => {
+    try {
+      const loggedUser = await asyncStorageUtils.checkIfKeyExistsInAsyncStorage("user");
+      const userId = loggedUser.exists && loggedUser.data?._id ? loggedUser.data._id : "";
+      const effectiveTrainerId = trainerIdState || initialTrainerId || "";
+      const effectiveTrainerName = trainerNameState || initialTrainerName || "Coach";
+      const chatId = userId && effectiveTrainerId ? `${userId}-${effectiveTrainerId}` : "";
+      const preDefinedMessage = `Hi ${effectiveTrainerName}! I've completed today's session workout (${workoutItems.length} exercises). 💪`;
+
+      safeRouter.navigate({
+        pathname: "/(tabs)/dashboard/trainerchat" as any,
+        params: {
+          chatId,
+          trainerId: effectiveTrainerId,
+          trainerName: effectiveTrainerName,
+          initialMessage: preDefinedMessage,
+        },
+      });
+    } catch (err) {
+      console.error("Error navigating to trainer chat:", err);
+      Alert.alert("Error", "Could not open trainer chat");
     }
   };
 
@@ -247,7 +311,9 @@ export default function SessionWorkoutTrackingScreen() {
             ]}
           >
             {formattedDate ? `${formattedDate} • ` : ""}
-            {trainerName ? `Coach ${trainerName}` : "Personal Workout"}
+            {trainerNameState || initialTrainerName
+              ? `Coach ${trainerNameState || initialTrainerName}`
+              : "Personal Workout"}
           </Text>
         </View>
 
@@ -728,6 +794,40 @@ export default function SessionWorkoutTrackingScreen() {
               </>
             )}
           </TouchableOpacity>
+
+          {/* Inform Trainer button below workout completed */}
+          {isFullyCompleted && (
+            <TouchableOpacity
+              onPress={handleInformTrainer}
+              activeOpacity={0.85}
+              style={[
+                styles.informTrainerButton,
+                {
+                  backgroundColor: theme.colors.secondPrimary,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Inform Trainer"
+            >
+              <Ionicons
+                name="chatbubble-ellipses"
+                size={18}
+                color="#FFFFFF"
+                style={{ marginRight: 8 }}
+              />
+              <Text
+                style={[
+                  styles.informTrainerButtonText,
+                  {
+                    color: "#FFFFFF",
+                    fontFamily: theme.fonts.bold,
+                  },
+                ]}
+              >
+                Inform Trainer 💬
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
       )}
     </SafeAreaView>
@@ -948,6 +1048,23 @@ const styles = StyleSheet.create({
     borderRadius: 14,
   },
   completeButtonText: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  informTrainerButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 12,
+    borderRadius: 14,
+    marginTop: 10,
+    elevation: 2,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
+  },
+  informTrainerButtonText: {
     fontSize: 15,
     fontWeight: "700",
   },

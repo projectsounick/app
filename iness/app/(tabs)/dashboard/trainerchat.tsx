@@ -40,11 +40,18 @@ export default function TrainerChatScreen() {
   const trainerId = params.trainerId as string | undefined;
   const trainerName = params.trainerName as string | undefined;
   const routeChatId = params.chatId as string | undefined;
+  const initialMessageParam = (params.initialMessage as string) || "";
   const [chatId, setChatId] = useState<string>("");
   const [chatTitle, setChatTitle] = useState<string>("User");
   const [currentUserRole, setCurrentUserRole] = useState<string>("trainer");
-  const [inputText, setInputText] = useState("");
+  const [inputText, setInputText] = useState(initialMessageParam);
   const [remountKey, setRemountKey] = useState(0);
+
+  useEffect(() => {
+    if (params.initialMessage && typeof params.initialMessage === "string") {
+      setInputText(params.initialMessage);
+    }
+  }, [params.initialMessage]);
   const flatListRef = useRef<FlatList>(null);
   const [selectedAttachments, setSelectedAttachments] = useState<string[]>([]);
   const [data, setData] = useState<any[]>([]);
