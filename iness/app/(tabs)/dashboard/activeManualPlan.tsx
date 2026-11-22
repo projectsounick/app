@@ -27,6 +27,7 @@ import {
 import NormalHeader from "@/src/modules/NormalHeader";
 import ImageViewerModal from "@/src/Modals/ImageViewerModal";
 import VideoViewerModal from "@/src/Modals/VideoViewerModal";
+import BrandedSocialShareModal from "@/src/Modals/BrandedSocialShareModal";
 import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
 
 const dayConfigs = [
@@ -99,6 +100,7 @@ export default function ManualPlanViewer() {
   const [selectedVideoUrl, setSelectedVideoUrl] = useState<string | null>(null);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [documentDownloading, setDocumentDownloading] = useState(false);
+  const [shareModalVisible, setShareModalVisible] = useState(false);
 
   useEffect(() => {
     if (plan) {
@@ -272,25 +274,40 @@ export default function ManualPlanViewer() {
               <Text style={styles.heroBadgeText}>Manual Plan</Text>
             </View>
 
-            {plan.sourceDocumentUrl ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <TouchableOpacity
-                onPress={downloadPlanDocument}
-                disabled={documentDownloading}
+                onPress={() => setShareModalVisible(true)}
                 accessibilityRole="button"
-                accessibilityLabel="Download workout plan PDF"
+                accessibilityLabel="Share workout achievement card"
                 style={styles.downloadIconButton}
               >
-                {documentDownloading ? (
-                  <ActivityIndicator size="small" color={theme.colors.success} />
-                ) : (
-                  <Ionicons
-                    name="download-outline"
-                    size={20}
-                    color={theme.colors.success}
-                  />
-                )}
+                <Ionicons
+                  name="share-social-outline"
+                  size={19}
+                  color={theme.colors.success}
+                />
               </TouchableOpacity>
-            ) : null}
+
+              {plan.sourceDocumentUrl ? (
+                <TouchableOpacity
+                  onPress={downloadPlanDocument}
+                  disabled={documentDownloading}
+                  accessibilityRole="button"
+                  accessibilityLabel="Download workout plan PDF"
+                  style={styles.downloadIconButton}
+                >
+                  {documentDownloading ? (
+                    <ActivityIndicator size="small" color={theme.colors.success} />
+                  ) : (
+                    <Ionicons
+                      name="download-outline"
+                      size={20}
+                      color={theme.colors.success}
+                    />
+                  )}
+                </TouchableOpacity>
+              ) : null}
+            </View>
           </View>
 
           <Text style={styles.heroTitle}>{plan.planName}</Text>
@@ -705,6 +722,24 @@ export default function ManualPlanViewer() {
           visible={videoModalVisible}
           videoUrl={selectedVideoUrl}
           onClose={() => setVideoModalVisible(false)}
+        />
+      ) : null}
+
+      {shareModalVisible && plan ? (
+        <BrandedSocialShareModal
+          visible={shareModalVisible}
+          onClose={() => setShareModalVisible(false)}
+          data={{
+            type: "workout",
+            title: (plan.planName || "WORKOUT PLAN").toUpperCase(),
+            subtitle: `${workoutSummary.activeDays} Days Split • ${workoutSummary.totalExercises} Exercises`,
+            metrics: [
+              { label: "Active Days", value: workoutSummary.activeDays, icon: "calendar", color: "#4FC3F7" },
+              { label: "Exercises", value: workoutSummary.totalExercises, icon: "barbell", color: "#66BB6A" },
+              { label: "Total Sets", value: workoutSummary.totalSets, icon: "layers", color: "#FFA726" },
+              { label: "Goal", value: plan.goals?.[0] || "Strength", icon: "flash", color: "#FFD54F" },
+            ],
+          }}
         />
       ) : null}
     </SafeAreaView>

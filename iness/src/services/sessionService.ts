@@ -6,35 +6,39 @@ const baseUrl = `${config.apiUrl}/api`;
 ///// Exporting userservice functions --------------------------------------/
 export const sessionService = {
   getSessions,
+  getSessionDetails,
   updateSession,
   getServices,
   getSessionsWithDate,
 };
 
-//// Funciton for updating the user in using backend then storing in AsyncStorage----/
+//// Funciton for fetching user sessions ----/
 async function getSessions(
   activePlanId?: string,
-  activeServiceId?: string
+  activeServiceId?: string,
+  limit?: number
 ): Promise<ApiResponseInterface> {
   try {
     let url = `${baseUrl}/get-sessions`;
+    const params: string[] = [];
     if (activePlanId) {
-      url += `?activePlanId=${encodeURIComponent(activePlanId)}`;
+      params.push(`activePlanId=${encodeURIComponent(activePlanId)}`);
     }
     if (activeServiceId) {
-      url += `?activeServiceId=${encodeURIComponent(activeServiceId)}`;
+      params.push(`activeServiceId=${encodeURIComponent(activeServiceId)}`);
     }
-    if (activePlanId || activeServiceId) {
-      url += `&isActive=${encodeURIComponent("true")}`;
-    } else {
-      url += `?isActive=${encodeURIComponent("true")}`;
+    params.push(`isActive=true`);
+    if (limit) {
+      params.push(`limit=${encodeURIComponent(String(limit))}`);
     }
+
+    url += `?${params.join("&")}`;
 
     let data = await fetchWrapper.get(url);
    
     return data;
   } catch (error: any) {
-    throw new Error("Error updating user: " + error.message);
+    throw new Error("Error fetching sessions: " + error.message);
   }
 }
 //// Funciton for updating the user in using backend then storing in AsyncStorage----/
@@ -72,6 +76,21 @@ async function getServices(): Promise<ApiResponseInterface> {
     return data;
   } catch (error: any) {
     throw new Error("Error updating user: " + error.message);
+  }
+}
+
+////// Function for getting single session details -----------------------/
+async function getSessionDetails(sessionId: string): Promise<ApiResponseInterface> {
+  try {
+    let url = `${baseUrl}/get-session-details/${sessionId}`;
+    return await fetchWrapper.get(url);
+  } catch (error: any) {
+    return {
+      success: false,
+      message: error?.message || "Error fetching session details",
+      statusCode: error?.statusCode || 500,
+      data: null,
+    };
   }
 }
 

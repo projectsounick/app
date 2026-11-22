@@ -169,6 +169,11 @@ async function updateAccessTokenInStorage(
     }
 
     await AsyncStorage.setItem("user", JSON.stringify(userData));
+    // Mirror to backup keys
+    AsyncStorage.setItem("@iness_access_token", newAccessToken).catch(() => {});
+    if (refreshToken) {
+      AsyncStorage.setItem("@iness_refresh_token", refreshToken).catch(() => {});
+    }
   } catch (e) {
     // Error updating accessToken
   }
@@ -178,7 +183,10 @@ async function generateRefreshToken(userId: string) {
   try {
     const userDataString = await AsyncStorage.getItem("user");
     const userData = userDataString ? JSON.parse(userDataString) : {};
-    const accessToken = userData.jwtToken || userData.accessToken;
+    const backupAccessToken = await AsyncStorage.getItem("@iness_access_token");
+    const backupRefreshToken = await AsyncStorage.getItem("@iness_refresh_token");
+    const accessToken = userData.jwtToken || userData.accessToken || backupAccessToken;
+    const refreshToken = userData.refreshToken || backupRefreshToken || undefined;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 30000);
     let responseRaw: Response;
@@ -196,7 +204,7 @@ async function generateRefreshToken(userId: string) {
           },
           body: JSON.stringify({
             userId,
-            refreshToken: userData.refreshToken || undefined,
+            refreshToken,
           }),
           signal: controller.signal,
         }

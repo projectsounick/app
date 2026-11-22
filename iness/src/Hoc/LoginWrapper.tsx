@@ -42,10 +42,10 @@ export function LoginWrapper<P extends object>(
     useEffect(() => {
       const checkUser = async () => {
         try {
+          const hasSession =
+            await asyncStorageUtils.hasAuthenticatedUserSession();
           const userResult =
             await asyncStorageUtils.checkIfKeyExistsInAsyncStorage<Record<string, any>>("user");
-          const token = userResult.data?.jwtToken || userResult.data?.accessToken;
-          const hasSession = Boolean(userResult.exists && token);
           setIsLoggedIn(hasSession);
           setIsRoleAllowed(
             !hasSession ||

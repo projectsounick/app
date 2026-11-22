@@ -4,11 +4,10 @@ import {
   View,
   Text,
   TouchableOpacity,
-  ImageBackground,
 } from "react-native";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useDispatch } from "react-redux";
-import { useRouter } from "expo-router";
 
 import { setCurrentPlan } from "@/Slices/planSlice";
 import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
@@ -23,12 +22,20 @@ const PlanCard = ({ item, index, planGroupLength }: PlanCardProps) => {
   const theme = useGlobalTheme();
   const { isDark } = useTheme();
   const dispatch = useDispatch();
-  const router = useRouter();
 
   const handlePress = () => {
     safeRouter.navigate("/dashboard/plandetails");
     dispatch(setCurrentPlan(item));
   };
+
+  const planImageUrl =
+    item.imgUrl ||
+    (Array.isArray(item.otherImages) && item.otherImages.length > 0
+      ? item.otherImages[0]
+      : null) ||
+    item.imageUrl ||
+    item.image ||
+    item.coverImage;
 
   return (
     <View
@@ -52,7 +59,7 @@ const PlanCard = ({ item, index, planGroupLength }: PlanCardProps) => {
       }}
     >
       {/* Image and Content Layout */}
-      {item.imgUrl ? (
+      {planImageUrl ? (
         <View style={{ flexDirection: "row", flex: 1 }}>
           {/* Image Section */}
           <View
@@ -64,25 +71,17 @@ const PlanCard = ({ item, index, planGroupLength }: PlanCardProps) => {
               alignItems: "center",
             }}
           >
-            <ImageBackground
-              source={{ uri: item.imgUrl }}
+            <Image
+              source={{ uri: planImageUrl }}
               style={{
                 width: "100%",
                 height: "100%",
-              }}
-              resizeMode="contain"
-              imageStyle={{
                 borderTopLeftRadius: 16,
                 borderBottomLeftRadius: 16,
               }}
-            >
-              <LinearGradient
-                colors={["rgba(0,0,0,0.05)", "transparent"]}
-                style={{
-                  flex: 1,
-                }}
-              />
-            </ImageBackground>
+              contentFit="cover"
+              cachePolicy="memory-disk"
+            />
           </View>
 
           {/* Content Section */}

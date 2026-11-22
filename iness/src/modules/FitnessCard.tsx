@@ -2,7 +2,6 @@ import { safeRouter } from "@/src/utils/safeRouter";
 import React, { useEffect, useRef } from "react";
 import { View, Text, TouchableOpacity, Animated, Easing } from "react-native";
 import { Ionicons, FontAwesome5, MaterialIcons } from "@expo/vector-icons";
-import { router } from "expo-router";
 import { useSelector } from "react-redux";
 import { RootState } from "@/store";
 import theme from "../Theme/globalTheme";

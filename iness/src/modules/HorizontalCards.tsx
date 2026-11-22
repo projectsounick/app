@@ -3,7 +3,6 @@ import React from "react";
 import { View, Text, TouchableOpacity, Image, Dimensions } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import Icon from "@expo/vector-icons/Feather";
-import { router } from "expo-router";
 import { BannerCardProps } from "../interfaces/moduleInterfaces";
 import theme from "../Theme/globalTheme";
 

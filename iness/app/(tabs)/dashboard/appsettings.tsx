@@ -27,6 +27,8 @@ import { useAndroidHealthSync } from "@/hooks/useAndroidHealthSync";
 import { HealthKit, HealthConnect } from "@/services/healthSync";
 import { trackService } from "@/src/services/track.service";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import DailyGoalsModal from "@/src/Modals/DailyGoalsModal";
+import { dailyGoalsService, DailyGoals, DEFAULT_DAILY_GOALS } from "@/src/services/dailyGoals.service";
 
 const { height } = Dimensions.get("window");
 const topPadding = height * 0.05;
@@ -610,6 +612,14 @@ export default function AppSettingsScreen() {
   const [syncGuideModalType, setSyncGuideModalType] = useState<"steps" | "sleep">("steps");
   const [syncGuideModalAction, setSyncGuideModalAction] = useState<"enable" | "disable">("enable");
   const [syncGuideLoading, setSyncGuideLoading] = useState(false);
+
+  // Daily Goals customization state
+  const [dailyGoalsModalVisible, setDailyGoalsModalVisible] = useState(false);
+  const [currentGoals, setCurrentGoals] = useState<DailyGoals>(DEFAULT_DAILY_GOALS);
+
+  useEffect(() => {
+    dailyGoalsService.getDailyGoals().then(setCurrentGoals);
+  }, []);
 
   const notificationInfo = {
     title: "Notification Settings",
@@ -1202,6 +1212,36 @@ export default function AppSettingsScreen() {
                 </View>
               </View>
 
+              {/* Daily Health Targets */}
+              <View style={styles.card}>
+                <View style={styles.cardHeader}>
+                  <View style={styles.iconContainer}>
+                    <Ionicons
+                      name="flame-outline"
+                      size={18}
+                      color={theme.colors.secondPrimary}
+                    />
+                  </View>
+                  <Text style={styles.cardTitle}>Daily Health Targets</Text>
+                </View>
+
+                <View style={styles.cardContent}>
+                  <TouchableOpacity
+                    style={styles.settingRow}
+                    onPress={() => setDailyGoalsModalVisible(true)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={{ flex: 1, marginRight: 12 }}>
+                      <Text style={styles.settingTitle}>Custom Daily Goals</Text>
+                      <Text style={styles.settingSubtitle}>
+                        {currentGoals.stepsGoal.toLocaleString()} steps • {currentGoals.waterGoal} glasses water • {currentGoals.sleepGoal}h sleep
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={20} color={theme.colors.secondPrimary} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
               {/* Health Data Sync - iOS Only (with guide modal) */}
               {Platform.OS === "ios" && isAvailable && (
                 <View style={styles.card}>
@@ -1576,6 +1616,17 @@ export default function AppSettingsScreen() {
               </View>
             </View>
           </Modal>
+
+          {/* Daily Goals Customization Modal */}
+          <DailyGoalsModal
+            visible={dailyGoalsModalVisible}
+            onClose={() => setDailyGoalsModalVisible(false)}
+            onSaved={(updated) => {
+              setCurrentGoals(updated);
+              setSnackbarMessage("Daily targets updated successfully!");
+              setSnackbarOpen(true);
+            }}
+          />
 
           <CustomSnackbar
             visible={snackbarOpen}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -14,11 +14,15 @@ import {
   Platform,
   KeyboardAvoidingView,
   AppState,
+  Animated,
+  Easing,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import * as ImagePicker from "expo-image-picker";
+import * as FileSystem from "expo-file-system";
+import { Image as ExpoImage } from "expo-image";
 import * as Haptics from "expo-haptics";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
@@ -32,12 +36,22 @@ import eventBus from "@/event";
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
+const MEAL_SPARKLES = [
+  { icon: "fire", color: "#FF7A00", dx: -22, dy: -26, size: 16 },
+  { icon: "sparkles", color: "#FFD700", dx: 26, dy: -24, size: 15 },
+  { icon: "leaf", color: "#67C694", dx: -30, dy: 6, size: 14 },
+  { icon: "star", color: "#FFA000", dx: 28, dy: 8, size: 13 },
+  { icon: "lightning-bolt", color: "#FF6584", dx: -10, dy: -32, size: 15 },
+  { icon: "heart", color: "#FF4500", dx: 16, dy: -30, size: 13 },
+];
+
 interface MealLogFlowModalProps {
   visible: boolean;
   onClose: () => void;
   onMealSaved?: () => void;
   initialImageUri?: string;
   initialBase64?: string;
+  autoAnalyze?: boolean;
 }
 
 export default function MealLogFlowModal({
@@ -46,6 +60,7 @@ export default function MealLogFlowModal({
   onMealSaved,
   initialImageUri,
   initialBase64,
+  autoAnalyze = false,
 }: MealLogFlowModalProps) {
   const theme = useGlobalTheme();
   const { isDark } = useTheme();
@@ -76,11 +91,19 @@ export default function MealLogFlowModal({
   const [imageBase64, setImageBase64] = useState<string | null>(null);
   const [hint, setHint] = useState<string>("");
 
+  const getDefaultMealType = (): "Breakfast" | "Lunch" | "Dinner" | "Snack" => {
+    const hour = new Date().getHours();
+    if (hour >= 4 && hour < 11.5) return "Breakfast";
+    if (hour >= 11.5 && hour < 16) return "Lunch";
+    if (hour >= 16 && hour < 19) return "Snack";
+    return "Dinner";
+  };
+
   // Review & Editable Fields
   const [mealName, setMealName] = useState<string>("");
   const [mealType, setMealType] = useState<
     "Breakfast" | "Lunch" | "Dinner" | "Snack"
-  >("Lunch");
+  >(getDefaultMealType());
   const [portionMultiplier, setPortionMultiplier] = useState<number>(1.0);
   const [baseNutrition, setBaseNutrition] = useState<{
     calories: number;
@@ -92,6 +115,72 @@ export default function MealLogFlowModal({
   const [baseIngredients, setBaseIngredients] = useState<MealIngredient[]>([]);
 
   const [calories, setCalories] = useState<number>(0);
+  const [displayedCalories, setDisplayedCalories] = useState<number>(0);
+  const ringScaleAnim = useRef(new Animated.Value(1)).current;
+  const sparkleAnim = useRef(new Animated.Value(0)).current;
+
+  const startCalorieRoll = useCallback(
+    (target: number) => {
+      if (target <= 0) {
+        setDisplayedCalories(0);
+        return;
+      }
+      const startTime = Date.now();
+      const duration = 800;
+      const animateCount = () => {
+        const elapsed = Date.now() - startTime;
+        const progress = Math.min(1, elapsed / duration);
+        const easeProgress = 1 - Math.pow(1 - progress, 3);
+        const current = Math.round(easeProgress * target);
+        setDisplayedCalories(current);
+
+        if (progress < 1) {
+          requestAnimationFrame(animateCount);
+        } else {
+          setDisplayedCalories(target);
+          try {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+          } catch {}
+        }
+      };
+      requestAnimationFrame(animateCount);
+
+      ringScaleAnim.setValue(0.5);
+      sparkleAnim.setValue(0);
+
+      Animated.parallel([
+        Animated.spring(ringScaleAnim, {
+          toValue: 1,
+          friction: 4,
+          tension: 80,
+          useNativeDriver: true,
+        }),
+        Animated.sequence([
+          Animated.timing(sparkleAnim, {
+            toValue: 1,
+            duration: 600,
+            delay: 100,
+            easing: Easing.out(Easing.back(1.5)),
+            useNativeDriver: true,
+          }),
+          Animated.timing(sparkleAnim, {
+            toValue: 0,
+            duration: 350,
+            useNativeDriver: true,
+          }),
+        ]),
+      ]).start();
+    },
+    [ringScaleAnim, sparkleAnim]
+  );
+
+  useEffect(() => {
+    if (step === "review" && calories > 0) {
+      startCalorieRoll(calories);
+    } else {
+      setDisplayedCalories(calories);
+    }
+  }, [step, calories, startCalorieRoll]);
   const [protein, setProtein] = useState<number>(0);
   const [carbs, setCarbs] = useState<number>(0);
   const [fat, setFat] = useState<number>(0);
@@ -119,7 +208,11 @@ export default function MealLogFlowModal({
   const [waterToAdd, setWaterToAdd] = useState<number>(0);
 
   // Apply analyzed meal data to review step
-  const applyMealDataToReview = (data: MealAnalysisResult) => {
+  const applyMealDataToReview = (
+    data: MealAnalysisResult,
+    jobId?: string,
+    imgUrl?: string
+  ) => {
     const initialCals = data.calories || 0;
     const initialProt = data.protein || 0;
     const initialCarbs = data.carbs || 0;
@@ -138,7 +231,7 @@ export default function MealLogFlowModal({
     setPortionMultiplier(1.0);
 
     setMealName(data.mealName || "Nutritious Meal");
-    setMealType(data.mealType || "Lunch");
+    setMealType(data.mealType || getDefaultMealType());
     setCalories(initialCals);
     setProtein(initialProt);
     setCarbs(initialCarbs);
@@ -150,9 +243,15 @@ export default function MealLogFlowModal({
     setDietaryTags(Array.isArray(data.dietaryTags) ? data.dietaryTags : []);
     setAllergenAlerts(Array.isArray(data.allergenAlerts) ? data.allergenAlerts : []);
 
+    if (imgUrl) {
+      setImageUri(imgUrl);
+    }
+    if (jobId) {
+      setActiveJobId(jobId);
+    }
+
     setAnalyzing(false);
     setIsAnalyzingInBackground(false);
-    setActiveJobId(null);
     setStep("review");
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
   };
@@ -217,7 +316,7 @@ export default function MealLogFlowModal({
           pollTimerRef.current = null;
           await AsyncStorage.removeItem("@iness_active_meal_job_id");
           await AsyncStorage.removeItem("@iness_active_meal_image_uri");
-          applyMealDataToReview(res.data);
+          applyMealDataToReview(res.data, jobId, res.imageUrl || imageUri || undefined);
           eventBus.emit("meal-job-completed", { jobId });
         } else if (res.status === "failed") {
           if (pollTimerRef.current) clearInterval(pollTimerRef.current);
@@ -294,7 +393,7 @@ export default function MealLogFlowModal({
               if (res.success && res.status === "completed" && res.data) {
                 await AsyncStorage.removeItem("@iness_active_meal_job_id");
                 await AsyncStorage.removeItem("@iness_active_meal_image_uri");
-                applyMealDataToReview(res.data);
+                applyMealDataToReview(res.data, savedJobId, res.imageUrl);
                 eventBus.emit("meal-job-completed", { jobId: savedJobId });
               }
             }
@@ -313,10 +412,40 @@ export default function MealLogFlowModal({
 
   useEffect(() => {
     if (visible) {
-      if (initialImageUri && initialBase64) {
+      if (initialImageUri) {
         setImageUri(initialImageUri);
-        setImageBase64(initialBase64);
         setStep("capture");
+        if (initialBase64) {
+          setImageBase64(initialBase64);
+          if (autoAnalyze) {
+            setTimeout(() => {
+              handleAnalyzeMeal(initialBase64);
+            }, 350);
+          }
+        } else if (
+          initialImageUri.startsWith("file://") ||
+          initialImageUri.startsWith("/") ||
+          initialImageUri.startsWith("content://")
+        ) {
+          // Read base64 from file system if not supplied directly
+          FileSystem.readAsStringAsync(initialImageUri, {
+            encoding: FileSystem.EncodingType.Base64,
+          })
+            .then((b64) => {
+              if (b64) {
+                const fullB64 = `data:image/jpeg;base64,${b64}`;
+                setImageBase64(fullB64);
+                if (autoAnalyze) {
+                  setTimeout(() => {
+                    handleAnalyzeMeal(fullB64);
+                  }, 200);
+                }
+              }
+            })
+            .catch((err) => {
+              console.warn("Could not read initialImageUri base64:", err);
+            });
+        }
       } else {
         resetState();
       }
@@ -334,7 +463,7 @@ export default function MealLogFlowModal({
             if (checkRes.success && checkRes.status === "completed" && checkRes.data) {
               await AsyncStorage.removeItem("@iness_active_meal_job_id");
               await AsyncStorage.removeItem("@iness_active_meal_image_uri");
-              applyMealDataToReview(checkRes.data);
+              applyMealDataToReview(checkRes.data, savedJobId, checkRes.imageUrl || savedUri || undefined);
               return;
             }
 
@@ -342,6 +471,14 @@ export default function MealLogFlowModal({
             setAnalyzing(true);
             setIsAnalyzingInBackground(true);
             startPollingJob(savedJobId);
+          } else {
+            // Also check latest unreviewed job on backend!
+            const checkRes = await mealLogService.getMealAnalysisJobStatus(undefined, true);
+            if (checkRes.success && checkRes.status === "completed" && checkRes.data && !checkRes.isReviewed) {
+              if (checkRes.jobId) setActiveJobId(checkRes.jobId);
+              if (checkRes.imageUrl) setImageUri(checkRes.imageUrl);
+              applyMealDataToReview(checkRes.data, checkRes.jobId, checkRes.imageUrl);
+            }
           }
         })
         .catch(() => {});
@@ -389,7 +526,8 @@ export default function MealLogFlowModal({
     setImageBase64(null);
     setHint("");
     setMealName("");
-    setMealType("Lunch");
+    setMealType(getDefaultMealType());
+    setWaterToAdd(0);
     setPortionMultiplier(1.0);
     setBaseNutrition({ calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 });
     setBaseIngredients([]);
@@ -474,8 +612,9 @@ export default function MealLogFlowModal({
   };
 
   // Analyze Meal Image with AI (Async Cloud Queue + Local Persistence)
-  const handleAnalyzeMeal = async () => {
-    if (!imageBase64) {
+  const handleAnalyzeMeal = async (overrideBase64?: any) => {
+    const targetBase64 = typeof overrideBase64 === "string" ? overrideBase64 : imageBase64;
+    if (!targetBase64) {
       Alert.alert("Photo Required", "Please take or choose a meal picture first.");
       return;
     }
@@ -486,7 +625,7 @@ export default function MealLogFlowModal({
     try {
       // 1. Submit to Asynchronous Queue
       const response = await mealLogService.analyzeMealAsync({
-        base64Image: imageBase64,
+        base64Image: targetBase64,
         mimeType: "image/jpeg",
         hint: hint.trim(),
         scanMode,
@@ -512,6 +651,10 @@ export default function MealLogFlowModal({
       if (response.success && response.jobId) {
         const jobId = response.jobId;
         setActiveJobId(jobId);
+        // Persist permanent image URL right away if returned by queue upload
+        if (response.imageUrl) {
+          setImageUri(response.imageUrl);
+        }
         // Stay in foreground by default: polling checks in real-time
         // User can optionally tap "Process in Background" anytime
         startPollingJob(jobId);
@@ -520,14 +663,15 @@ export default function MealLogFlowModal({
 
       // Fallback: Synchronous analysis if queue did not return a jobId
       const syncResp = await mealLogService.analyzeMeal({
-        base64Image: imageBase64,
+        base64Image: targetBase64,
         mimeType: "image/jpeg",
         hint: hint.trim(),
         scanMode,
       });
 
       if (syncResp.success && syncResp.data) {
-        applyMealDataToReview(syncResp.data);
+        const cloudUrl = (syncResp as any).imageUrl || response.imageUrl || undefined;
+        applyMealDataToReview(syncResp.data, undefined, cloudUrl);
       } else if (syncResp.isLocked) {
         setAnalyzing(false);
         Alert.alert(
@@ -714,6 +858,40 @@ export default function MealLogFlowModal({
     setSaving(true);
 
     try {
+      let resolvedBase64 = imageBase64;
+      const finalImgUrl = imageUri?.startsWith("http") ? imageUri : undefined;
+
+      // Ensure base64 is present if image is still a local file
+      if (!finalImgUrl && imageUri && (!resolvedBase64 || resolvedBase64.length === 0)) {
+        try {
+          if (
+            imageUri.startsWith("file://") ||
+            imageUri.startsWith("/") ||
+            imageUri.startsWith("content://")
+          ) {
+            const b64 = await FileSystem.readAsStringAsync(imageUri, {
+              encoding: FileSystem.EncodingType.Base64,
+            });
+            if (b64) {
+              resolvedBase64 = `data:image/jpeg;base64,${b64}`;
+              setImageBase64(resolvedBase64);
+            }
+          }
+        } catch (fsErr) {
+          console.warn("Could not read local image file as base64:", fsErr);
+        }
+      }
+
+      const mealNotes = [
+        hint.trim(),
+        waterToAdd > 0 ? `Hydration: +${waterToAdd}ml water` : "",
+      ]
+        .filter(Boolean)
+        .join(" • ");
+
+      const d = new Date();
+      const localDateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
       const response = await mealLogService.saveMeal({
         mealName: mealName.trim(),
         mealType,
@@ -723,22 +901,26 @@ export default function MealLogFlowModal({
         fat,
         fiber,
         ingredients,
-        notes: hint.trim(),
+        notes: mealNotes,
         healthScore,
         dietaryTags: dietaryTags.length > 0 ? dietaryTags : undefined,
         allergenAlerts: allergenAlerts.length > 0 ? allergenAlerts : undefined,
-        base64Image: imageBase64 || undefined,
+        base64Image: resolvedBase64 || undefined,
+        imageUrl: finalImgUrl,
         mimeType: "image/jpeg",
+        date: localDateStr,
       });
 
       if (response.success) {
         if (activeJobId) {
-          mealLogService.markJobReviewed(activeJobId).catch(() => {});
+          await mealLogService.markJobReviewed(activeJobId).catch(() => {});
         }
-        AsyncStorage.removeItem("@iness_active_meal_job_id").catch(() => {});
-        AsyncStorage.removeItem("@iness_active_meal_image_uri").catch(() => {});
+        await AsyncStorage.removeItem("@iness_active_meal_job_id").catch(() => {});
+        await AsyncStorage.removeItem("@iness_active_meal_image_uri").catch(() => {});
+        setActiveJobId(null);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         eventBus.emit("meal-logged", response.data);
+        eventBus.emit("meal-job-dismissed");
         onMealSaved?.();
         Alert.alert(
           "Meal Logged! 🎉",
@@ -763,6 +945,33 @@ export default function MealLogFlowModal({
     }
   };
 
+  // Discard Meal Analysis
+  const handleDisownMeal = () => {
+    Alert.alert(
+      "Discard Meal?",
+      "Are you sure you want to discard this meal? It will not be saved to your nutrition diary.",
+      [
+        { text: "Keep", style: "cancel" },
+        {
+          text: "Discard",
+          style: "destructive",
+          onPress: async () => {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+            if (activeJobId) {
+              await mealLogService.markJobReviewed(activeJobId).catch(() => {});
+            }
+            await AsyncStorage.removeItem("@iness_active_meal_job_id").catch(() => {});
+            await AsyncStorage.removeItem("@iness_active_meal_image_uri").catch(() => {});
+            setActiveJobId(null);
+            eventBus.emit("meal-job-dismissed");
+            resetState();
+            handleClose();
+          },
+        },
+      ]
+    );
+  };
+
   const mealTypes: Array<"Breakfast" | "Lunch" | "Dinner" | "Snack"> = [
     "Breakfast",
     "Lunch",
@@ -774,72 +983,112 @@ export default function MealLogFlowModal({
     <Modal
       visible={visible}
       animationType="slide"
-      transparent={false}
+      transparent={true}
       onRequestClose={handleClose}
+      statusBarTranslucent={true}
     >
-      <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: theme.colors.background }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        {/* Top Header */}
+      <View style={styles.sheetModalBackdrop}>
+        {/* Backdrop tap to dismiss */}
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          activeOpacity={1}
+          onPress={() => {
+            if (analyzing) {
+              Alert.alert(
+                "Meal Analysis in Progress",
+                "Would you like to continue in the background or cancel?",
+                [
+                  { text: "Continue in Background", onPress: handleSendToBackground },
+                  { text: "Cancel Analysis", style: "destructive", onPress: handleCancelAnalysis },
+                  { text: "Stay Here", style: "cancel" },
+                ]
+              );
+            } else {
+              handleClose();
+            }
+          }}
+        />
+
         <View
           style={[
-            styles.header,
+            styles.sheetModalContainer,
             {
-              paddingTop: Math.max(insets.top, 16),
-              borderBottomColor: theme.colors.border,
+              backgroundColor: theme.colors.background,
+              borderColor: theme.colors.border,
+              height: Math.min(SCREEN_HEIGHT * 0.90, 820),
+              paddingBottom: Math.max(insets.bottom, 16),
             },
           ]}
         >
-          <TouchableOpacity
-            style={styles.closeBtn}
-            onPress={handleClose}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          <KeyboardAvoidingView
+            style={{ flex: 1 }}
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
           >
-            <Ionicons name="close" size={24} color={theme.colors.text} />
-          </TouchableOpacity>
+            {/* Top Handle Pill */}
+            <View style={styles.sheetHandlePill} />
 
-          <View style={styles.headerTitleBox}>
-            <LinearGradient
-              colors={["#9747FF", "#7C3AED"]}
-              style={styles.headerIconBadge}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-            >
-              <MaterialCommunityIcons name="food-apple" size={14} color="#FFF" />
-            </LinearGradient>
-            <Text style={[styles.headerTitle, { color: theme.colors.text }]}>
-              {step === "capture" ? "Log Meal with AI" : "Review Nutrition"}
-            </Text>
-          </View>
-
-          <View style={{ width: 36 }} />
-        </View>
-
-        {/* Background Processing Indicator Banner */}
-        {isAnalyzingInBackground && (
-          <TouchableOpacity
+          {/* Top Header */}
+          <View
             style={[
-              styles.bgProcessingBanner,
+              styles.header,
               {
-                backgroundColor: isDark
-                  ? "rgba(151,71,255,0.18)"
-                  : "rgba(151,71,255,0.1)",
-                borderColor: "rgba(151,71,255,0.3)",
+                borderBottomColor: theme.colors.border,
               },
             ]}
-            onPress={() => setAnalyzing(true)}
-            activeOpacity={0.8}
           >
-            <ActivityIndicator size="small" color="#9747FF" />
-            <Text style={styles.bgProcessingBannerText}>
-              AI is analyzing your meal in background... Tap to view
-            </Text>
-            <Ionicons name="chevron-up" size={16} color="#9747FF" />
-          </TouchableOpacity>
-        )}
+            <View style={styles.headerTitleBox}>
+              <LinearGradient
+                colors={["#9747FF", "#7C3AED"]}
+                style={styles.headerIconBadge}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+              >
+                <MaterialCommunityIcons name="food-apple" size={14} color="#FFF" />
+              </LinearGradient>
+              <Text style={[styles.headerTitle, { color: theme.colors.text }]}>
+                {analyzing
+                  ? "Analyzing Meal with AI..."
+                  : step === "capture"
+                  ? "Log Meal with AI"
+                  : "Review Nutrition"}
+              </Text>
+            </View>
 
-        <ScrollView
+            <TouchableOpacity
+              style={styles.closeBtn}
+              onPress={handleClose}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              accessibilityLabel="Close"
+            >
+              <Ionicons name="close" size={24} color={theme.colors.text} />
+            </TouchableOpacity>
+          </View>
+
+          {/* Background Processing Indicator Banner */}
+          {isAnalyzingInBackground && !analyzing && (
+            <TouchableOpacity
+              style={[
+                styles.bgProcessingBanner,
+                {
+                  backgroundColor: isDark
+                    ? "rgba(151,71,255,0.18)"
+                    : "rgba(151,71,255,0.1)",
+                  borderColor: "rgba(151,71,255,0.3)",
+                },
+              ]}
+              onPress={() => setAnalyzing(true)}
+              activeOpacity={0.8}
+            >
+              <ActivityIndicator size="small" color="#9747FF" />
+              <Text style={styles.bgProcessingBannerText}>
+                AI is analyzing your meal in background... Tap to view
+              </Text>
+              <Ionicons name="chevron-up" size={16} color="#9747FF" />
+            </TouchableOpacity>
+          )}
+
+          {!analyzing ? (
+            <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={[
             styles.scrollContent,
@@ -885,13 +1134,13 @@ export default function MealLogFlowModal({
                   <MaterialCommunityIcons
                     name="silverware-fork-knife"
                     size={15}
-                    color={scanMode === "food" ? "#9747FF" : theme.colors.textSecondary}
+                    color={scanMode === "food" ? (theme.colors.success || "#67C694") : theme.colors.textSecondary}
                   />
                   <Text
                     style={[
                       styles.modeOptionText,
                       {
-                        color: scanMode === "food" ? theme.colors.text : theme.colors.textSecondary,
+                        color: scanMode === "food" ? (theme.colors.success || "#67C694") : theme.colors.textSecondary,
                         fontWeight: scanMode === "food" ? "700" : "500",
                       },
                     ]}
@@ -924,21 +1173,21 @@ export default function MealLogFlowModal({
                   <MaterialCommunityIcons
                     name="barcode-scan"
                     size={15}
-                    color={scanMode === "label" ? "#9747FF" : theme.colors.textSecondary}
+                    color={scanMode === "label" ? (theme.colors.success || "#67C694") : theme.colors.textSecondary}
                   />
                   <Text
                     style={[
                       styles.modeOptionText,
                       {
-                        color: scanMode === "label" ? theme.colors.text : theme.colors.textSecondary,
+                        color: scanMode === "label" ? (theme.colors.success || "#67C694") : theme.colors.textSecondary,
                         fontWeight: scanMode === "label" ? "700" : "500",
                       },
                     ]}
                   >
                     Nutrition Table
                   </Text>
-                  <View style={styles.proModeBadge}>
-                    <Text style={styles.proModeBadgeText}>100% OCR</Text>
+                  <View style={[styles.proModeBadge, { backgroundColor: isDark ? "rgba(103,198,148,0.2)" : "rgba(103,198,148,0.12)" }]}>
+                    <Text style={[styles.proModeBadgeText, { color: theme.colors.success || "#67C694" }]}>100% OCR</Text>
                   </View>
                 </TouchableOpacity>
               </View>
@@ -946,14 +1195,14 @@ export default function MealLogFlowModal({
               {/* Photo Card / Preview */}
               {imageUri ? (
                 <View style={styles.previewContainer}>
-                  <Image source={{ uri: imageUri }} style={styles.previewImage} />
+                  <ExpoImage source={{ uri: imageUri }} style={styles.previewImage} contentFit="cover" cachePolicy="memory-disk" />
                   <TouchableOpacity
                     style={styles.retakeFloatingBtn}
                     onPress={() => setImageUri(null)}
                     activeOpacity={0.8}
                   >
                     <Ionicons name="camera-reverse" size={16} color="#FFF" />
-                    <Text style={styles.retakeText}>Retake</Text>
+                    <Text style={styles.retakeText}>Retake Photo</Text>
                   </TouchableOpacity>
                 </View>
               ) : (
@@ -966,8 +1215,22 @@ export default function MealLogFlowModal({
                     },
                   ]}
                 >
+                  {/* Modern Viewfinder Corner Guides */}
+                  <View style={[styles.viewfinderCorner, styles.cornerTL, { borderColor: theme.colors.success || "#67C694" }]} />
+                  <View style={[styles.viewfinderCorner, styles.cornerTR, { borderColor: theme.colors.success || "#67C694" }]} />
+                  <View style={[styles.viewfinderCorner, styles.cornerBL, { borderColor: theme.colors.success || "#67C694" }]} />
+                  <View style={[styles.viewfinderCorner, styles.cornerBR, { borderColor: theme.colors.success || "#67C694" }]} />
+
+                  {/* Top Scanner Indicator */}
+                  <View style={[styles.viewfinderStatusPill, { backgroundColor: isDark ? "rgba(103,198,148,0.16)" : "rgba(103,198,148,0.1)" }]}>
+                    <Ionicons name="scan-outline" size={12} color={theme.colors.success || "#67C694"} />
+                    <Text style={[styles.viewfinderStatusText, { color: theme.colors.success || "#67C694" }]}>
+                      {scanMode === "label" ? "OCR Label Scanner Ready" : "AI Plate Vision Ready"}
+                    </Text>
+                  </View>
+
                   <LinearGradient
-                    colors={scanMode === "label" ? ["#7C3AED", "#4F46E5"] : ["#9747FF", "#6825C9"]}
+                    colors={["#67C694", "#4CAF50"]}
                     style={styles.cameraEmblem}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 1 }}
@@ -984,23 +1247,41 @@ export default function MealLogFlowModal({
                   <Text style={[styles.placeholderDesc, { color: theme.colors.textSecondary }]}>
                     {scanMode === "label"
                       ? "Point your camera directly at the printed Nutrition Table on packaged foods, protein bars, yogurt, or supplements for 100% precision."
-                      : "Point your camera at your food plate. Iness AI will automatically estimate portions and count macros."}
+                      : "Point your camera at your food plate. Iness AI will automatically estimate portions, identify ingredients, and calculate macros."}
                   </Text>
 
-                  <View style={styles.actionButtonsRow}>
+                  {/* Primary CTA Green Button & Gallery Option */}
+                  <View style={styles.actionButtonsCol}>
                     <TouchableOpacity
-                      style={[styles.primaryActionBtn, { backgroundColor: "#9747FF" }]}
+                      style={[
+                        styles.primaryActionBtn,
+                        {
+                          backgroundColor: theme.colors.success || "#67C694",
+                          shadowColor: "#67C694",
+                          shadowOffset: { width: 0, height: 4 },
+                          shadowOpacity: 0.35,
+                          shadowRadius: 8,
+                          elevation: 4,
+                        },
+                      ]}
                       onPress={handleLaunchCamera}
                       activeOpacity={0.85}
                     >
-                      {scanMode === "label" ? (
-                        <MaterialCommunityIcons name="barcode-scan" size={18} color="#FFF" />
-                      ) : (
-                        <Ionicons name="camera" size={18} color="#FFF" />
-                      )}
-                      <Text style={styles.actionBtnText}>
-                        {scanMode === "label" ? "Scan Nutrition Table" : "Take Photo"}
-                      </Text>
+                      <LinearGradient
+                        colors={["#67C694", "#4CAF50"]}
+                        style={styles.primaryActionBtnGradient}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                      >
+                        {scanMode === "label" ? (
+                          <MaterialCommunityIcons name="barcode-scan" size={20} color="#FFF" />
+                        ) : (
+                          <Ionicons name="camera" size={20} color="#FFF" />
+                        )}
+                        <Text style={styles.actionBtnText}>
+                          {scanMode === "label" ? "Scan Nutrition Table" : "Take Photo"}
+                        </Text>
+                      </LinearGradient>
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -1008,17 +1289,17 @@ export default function MealLogFlowModal({
                         styles.secondaryActionBtn,
                         {
                           backgroundColor: isDark
-                            ? "rgba(255,255,255,0.08)"
-                            : "rgba(0,0,0,0.05)",
+                            ? "rgba(255,255,255,0.06)"
+                            : "rgba(0,0,0,0.03)",
                           borderColor: theme.colors.border,
                         },
                       ]}
                       onPress={handleLaunchGallery}
                       activeOpacity={0.85}
                     >
-                      <Ionicons name="images" size={18} color={theme.colors.text} />
-                      <Text style={[styles.actionBtnText, { color: theme.colors.text }]}>
-                        Gallery
+                      <Ionicons name="images-outline" size={18} color={theme.colors.text} />
+                      <Text style={[styles.secondaryActionBtnText, { color: theme.colors.text }]}>
+                        Choose from Gallery
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -1029,7 +1310,7 @@ export default function MealLogFlowModal({
               {!imageUri && recentMeals && recentMeals.length > 0 && (
                 <View style={styles.recentSection}>
                   <View style={styles.recentHeaderRow}>
-                    <MaterialCommunityIcons name="history" size={16} color="#9747FF" />
+                    <MaterialCommunityIcons name="history" size={16} color={theme.colors.success || "#67C694"} />
                     <Text style={[styles.recentTitle, { color: theme.colors.text }]}>
                       Quick Re-Log (Recent Meals)
                     </Text>
@@ -1067,7 +1348,7 @@ export default function MealLogFlowModal({
                           <Text style={[styles.recentCal, { color: theme.colors.text }]}>
                             {m.calories} <Text style={{ fontSize: 9 }}>kcal</Text>
                           </Text>
-                          <Text style={styles.recentProt}>
+                          <Text style={[styles.recentProt, { color: theme.colors.success || "#67C694" }]}>
                             {m.protein}g protein
                           </Text>
                         </View>
@@ -1092,7 +1373,7 @@ export default function MealLogFlowModal({
                     <Ionicons
                       name={scanMode === "label" ? "barcode-outline" : "chatbubble-ellipses-outline"}
                       size={16}
-                      color="#9747FF"
+                      color={theme.colors.success || "#67C694"}
                     />
                     <Text style={[styles.hintTitle, { color: theme.colors.text }]}>
                       {scanMode === "label" ? "Packaged Item Details (Optional)" : "Add a Hint (Optional)"}
@@ -1124,22 +1405,32 @@ export default function MealLogFlowModal({
                     maxLength={200}
                   />
 
-                  {/* Analyze with AI Button */}
+                  {/* Primary CTA: Analyze with AI Button (Green Theme Shade) */}
                   <TouchableOpacity
-                    style={[styles.analyzeBtn, { backgroundColor: "#9747FF" }]}
+                    style={[
+                      styles.analyzeBtn,
+                      {
+                        backgroundColor: theme.colors.success || "#67C694",
+                        shadowColor: "#67C694",
+                        shadowOffset: { width: 0, height: 4 },
+                        shadowOpacity: 0.35,
+                        shadowRadius: 8,
+                        elevation: 4,
+                      },
+                    ]}
                     onPress={handleAnalyzeMeal}
                     activeOpacity={0.85}
                     disabled={analyzing}
                   >
                     <LinearGradient
-                      colors={scanMode === "label" ? ["#7C3AED", "#4F46E5"] : ["#9747FF", "#7C3AED"]}
+                      colors={["#67C694", "#4CAF50"]}
                       style={styles.gradientBtnBg}
                       start={{ x: 0, y: 0 }}
                       end={{ x: 1, y: 1 }}
                     >
                       <Ionicons
                         name={scanMode === "label" ? "barcode-outline" : "sparkles"}
-                        size={18}
+                        size={19}
                         color="#FFF"
                       />
                       <Text style={styles.analyzeBtnText}>
@@ -1164,330 +1455,100 @@ export default function MealLogFlowModal({
             </View>
           )}
 
-          {/* STEP 2: REVIEW & BREAKDOWN */}
+          {/* STEP 2: REVIEW & BREAKDOWN (CLEAN, STREAMLINED HIERARCHY) */}
           {step === "review" && (
             <View style={styles.stepContainer}>
-              {/* Photo Thumbnail + Editable Title */}
+              {/* CARD 1: MEAL IDENTITY & TYPE HERO */}
               <View
                 style={[
-                  styles.reviewHeaderCard,
+                  styles.reviewHeroCard,
                   {
                     backgroundColor: theme.colors.backgroundCard || theme.colors.backgroundSecondary,
                     borderColor: theme.colors.border,
                   },
                 ]}
               >
-                {imageUri && (
-                  <TouchableOpacity
-                    style={styles.reviewThumbWrapper}
-                    onPress={() => setFullScreenViewerVisible(true)}
-                    activeOpacity={0.85}
-                    accessibilityLabel="View full screen food photo"
-                  >
-                    <Image source={{ uri: imageUri }} style={styles.reviewThumb} />
-                    <View style={styles.zoomBadge}>
-                      <Ionicons name="expand" size={11} color="#FFF" />
-                    </View>
-                  </TouchableOpacity>
-                )}
-                <View style={{ flex: 1, marginLeft: 12 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                    <Text style={[styles.inputLabelSmall, { color: theme.colors.textMuted }]}>
-                      MEAL NAME
-                    </Text>
-                    {scanMode === "label" && (
-                      <View style={styles.labelDetectedBadge}>
-                        <MaterialCommunityIcons name="barcode-scan" size={10} color="#9747FF" />
-                        <Text style={styles.labelDetectedText}>Label OCR</Text>
-                      </View>
-                    )}
-                  </View>
-                  <TextInput
-                    style={[
-                      styles.mealNameInput,
-                      { color: theme.colors.text, borderBottomColor: theme.colors.border },
-                    ]}
-                    value={mealName}
-                    onChangeText={setMealName}
-                    placeholder="Meal Name"
-                    placeholderTextColor={theme.colors.textMuted}
-                  />
-
-                  {/* Health Score Pill */}
-                  <View style={styles.healthScoreRow}>
-                    <Ionicons name="shield-checkmark" size={13} color="#10B981" />
-                    <Text style={styles.healthScoreText}>
-                      Health Score: {healthScore.toFixed(1)}/10
-                    </Text>
-                  </View>
-                </View>
-              </View>
-
-              {/* Meal Type Pills */}
-              <View style={styles.mealTypeRow}>
-                {mealTypes.map((type) => {
-                  const isSelected = mealType === type;
-                  return (
+                <View style={styles.reviewHeroTopRow}>
+                  {imageUri && (
                     <TouchableOpacity
-                      key={type}
-                      style={[
-                        styles.mealTypePill,
-                        {
-                          backgroundColor: isSelected
-                            ? isDark
-                              ? "rgba(151,71,255,0.25)"
-                              : "rgba(151,71,255,0.12)"
-                            : theme.colors.backgroundSecondary,
-                          borderColor: isSelected ? "#9747FF" : theme.colors.border,
-                        },
-                      ]}
-                      onPress={() => setMealType(type)}
+                      style={styles.reviewThumbWrapper}
+                      onPress={() => setFullScreenViewerVisible(true)}
+                      activeOpacity={0.85}
+                      accessibilityLabel="View full size meal photo"
                     >
-                      <Text
-                        style={[
-                          styles.mealTypeText,
-                          {
-                            color: isSelected ? "#9747FF" : theme.colors.textSecondary,
-                            fontWeight: isSelected ? "700" : "500",
-                          },
-                        ]}
-                      >
-                        {type}
-                      </Text>
+                      <ExpoImage source={{ uri: imageUri }} style={styles.reviewThumb} contentFit="cover" cachePolicy="memory-disk" />
+                      <View style={styles.zoomBadge}>
+                        <Ionicons name="expand" size={11} color="#FFF" />
+                      </View>
                     </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              {/* 🥗 DIETARY & ALLERGEN SAFETY GUARDRAILS */}
-              <View
-                style={[
-                  styles.guardrailCard,
-                  {
-                    backgroundColor: theme.colors.backgroundCard || theme.colors.backgroundSecondary,
-                    borderColor: theme.colors.border,
-                  },
-                ]}
-              >
-                <View style={styles.guardrailHeaderRow}>
-                  <View style={styles.guardrailTitleLeft}>
-                    <MaterialCommunityIcons name="shield-check" size={17} color="#10B981" />
-                    <Text style={[styles.guardrailTitle, { color: theme.colors.text }]}>
-                      Dietary & Allergen Guardrails
-                    </Text>
-                  </View>
-                  <View style={styles.aiTagBadge}>
-                    <Ionicons name="sparkles" size={10} color="#9747FF" />
-                    <Text style={styles.aiTagBadgeText}>AI Vision Scan</Text>
-                  </View>
-                </View>
-
-                {/* Allergen Advisories */}
-                {allergenAlerts.length > 0 && (
-                  <View style={styles.allergenSectionBox}>
-                    <View style={styles.allergenSectionTitleRow}>
-                      <Ionicons name="warning-outline" size={12} color="#D97706" />
-                      <Text style={styles.allergenSectionTitleText}>Allergen Advisories</Text>
-                    </View>
-                    <View style={styles.guardrailsWrapRow}>
-                      {allergenAlerts.map((alert, idx) => (
-                        <View key={`alert-${idx}`} style={styles.allergenAlertPill}>
-                          <Text style={styles.allergenAlertPillText}>⚠️ {alert}</Text>
-                          <TouchableOpacity
-                            onPress={() => {
-                              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                              setAllergenAlerts((prev) => prev.filter((_, i) => i !== idx));
-                            }}
-                            style={styles.tagDismissBtn}
-                            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                          >
-                            <Ionicons name="close-circle" size={14} color="#D97706" />
-                          </TouchableOpacity>
-                        </View>
-                      ))}
-                    </View>
-                  </View>
-                )}
-
-                {/* Dietary Tags */}
-                <View style={{ marginTop: allergenAlerts.length > 0 ? 8 : 2 }}>
-                  <View style={styles.dietarySectionTitleRow}>
-                    <MaterialCommunityIcons name="leaf" size={13} color="#10B981" />
-                    <Text style={[styles.dietarySectionTitleText, { color: theme.colors.textSecondary }]}>
-                      Dietary Classification
-                    </Text>
-                  </View>
-
-                  <View style={styles.guardrailsWrapRow}>
-                    {dietaryTags.map((tag, idx) => (
-                      <View key={`diet-${idx}`} style={styles.dietaryVerifiedPill}>
-                        <Text style={styles.dietaryVerifiedPillText}>🌱 {tag}</Text>
-                        <TouchableOpacity
-                          onPress={() => {
-                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                            setDietaryTags((prev) => prev.filter((_, i) => i !== idx));
-                          }}
-                          style={styles.tagDismissBtn}
-                          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                        >
-                          <Ionicons name="close-circle" size={14} color="#059669" />
-                        </TouchableOpacity>
-                      </View>
-                    ))}
-
-                    {dietaryTags.length === 0 && allergenAlerts.length === 0 && (
-                      <View style={styles.safeNeutralPill}>
-                        <Ionicons name="checkmark-circle" size={12} color="#10B981" />
-                        <Text style={styles.safeNeutralPillText}>
-                          No common allergens or restrictions flagged
-                        </Text>
-                      </View>
-                    )}
-
-                    {/* Quick Add Presets */}
-                    {["Vegetarian", "Vegan", "Gluten-Free", "High-Protein", "Dairy-Free", "Nut-Free"]
-                      .filter((preset) => !dietaryTags.includes(preset))
-                      .map((preset) => (
-                        <TouchableOpacity
-                          key={`preset-${preset}`}
-                          style={[
-                            styles.presetAddPill,
-                            {
-                              borderColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.1)",
-                              backgroundColor: isDark ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.02)",
-                            },
-                          ]}
-                          onPress={() => {
-                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                            setDietaryTags((prev) => [...prev, preset]);
-                          }}
-                        >
-                          <Ionicons name="add" size={11} color={theme.colors.textMuted} />
-                          <Text style={[styles.presetAddText, { color: theme.colors.textMuted }]}>
-                            {preset}
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-
-                    {/* Toggle Custom Tag Input Button */}
-                    {!showAddCustomTag && (
-                      <TouchableOpacity
-                        style={[
-                          styles.presetAddPill,
-                          {
-                            borderColor: "rgba(151,71,255,0.3)",
-                            backgroundColor: isDark ? "rgba(151,71,255,0.1)" : "rgba(151,71,255,0.05)",
-                          },
-                        ]}
-                        onPress={() => setShowAddCustomTag(true)}
-                      >
-                        <Ionicons name="add" size={11} color="#9747FF" />
-                        <Text style={[styles.presetAddText, { color: "#9747FF", fontWeight: "600" }]}>
-                          Custom Tag
-                        </Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
-
-                  {/* Inline Custom Tag Input */}
-                  {showAddCustomTag && (
-                    <View style={styles.customTagInputRow}>
-                      <TextInput
-                        style={[
-                          styles.customTagTextInput,
-                          {
-                            color: theme.colors.text,
-                            backgroundColor: isDark ? "#1E2028" : "#F4F6F9",
-                            borderColor: theme.colors.border,
-                          },
-                        ]}
-                        placeholder="e.g. Nut Allergy, Keto, Halal"
-                        placeholderTextColor={theme.colors.textMuted}
-                        value={customTagInput}
-                        onChangeText={setCustomTagInput}
-                        autoFocus
-                        maxLength={30}
-                      />
-                      <TouchableOpacity
-                        style={[styles.customTagAddBtn, { backgroundColor: "#9747FF" }]}
-                        onPress={() => {
-                          const trimmed = customTagInput.trim();
-                          if (trimmed && !dietaryTags.includes(trimmed)) {
-                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-                            setDietaryTags((prev) => [...prev, trimmed]);
-                          }
-                          setCustomTagInput("");
-                          setShowAddCustomTag(false);
-                        }}
-                      >
-                        <Text style={styles.customTagAddBtnText}>Add</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[styles.customTagCancelBtn, { borderColor: theme.colors.border }]}
-                        onPress={() => {
-                          setCustomTagInput("");
-                          setShowAddCustomTag(false);
-                        }}
-                      >
-                        <Ionicons name="close" size={16} color={theme.colors.textMuted} />
-                      </TouchableOpacity>
-                    </View>
                   )}
-                </View>
-              </View>
-
-              {/* Portion Multiplier / Serving Size Scale */}
-              <View
-                style={[
-                  styles.portionSection,
-                  {
-                    backgroundColor: theme.colors.backgroundCard || theme.colors.backgroundSecondary,
-                    borderColor: theme.colors.border,
-                  },
-                ]}
-              >
-                <View style={styles.portionHeaderRow}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                    <MaterialCommunityIcons name="scale-bathroom" size={16} color="#9747FF" />
-                    <Text style={[styles.portionTitle, { color: theme.colors.text }]}>
-                      Serving Portion Size
-                    </Text>
+                  <View style={{ flex: 1, marginLeft: imageUri ? 12 : 0 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                      <Text style={[styles.inputLabelSmall, { color: theme.colors.textMuted }]}>
+                        MEAL NAME
+                      </Text>
+                      {scanMode === "label" && (
+                        <View style={[styles.labelDetectedBadge, { backgroundColor: isDark ? "rgba(103,198,148,0.2)" : "rgba(103,198,148,0.12)" }]}>
+                          <MaterialCommunityIcons name="barcode-scan" size={10} color={theme.colors.success || "#67C694"} />
+                          <Text style={[styles.labelDetectedText, { color: theme.colors.success || "#67C694" }]}>Label OCR</Text>
+                        </View>
+                      )}
+                    </View>
+                    <TextInput
+                      style={[
+                        styles.mealNameInput,
+                        { color: theme.colors.text, borderBottomColor: theme.colors.border },
+                      ]}
+                      value={mealName}
+                      onChangeText={setMealName}
+                      placeholder="Meal Name"
+                      placeholderTextColor={theme.colors.textMuted}
+                    />
+                    <View style={styles.healthScoreRow}>
+                      <Ionicons name="leaf" size={13} color={theme.colors.success || "#67C694"} />
+                      <Text style={[styles.healthScoreText, { color: theme.colors.success || "#67C694" }]}>
+                        Health Score: {healthScore.toFixed(1)}/10
+                      </Text>
+                    </View>
                   </View>
-                  <View style={styles.portionBadge}>
-                    <Text style={styles.portionBadgeText}>{portionMultiplier}x</Text>
-                  </View>
                 </View>
 
-                <View style={styles.portionPillsRow}>
-                  {[0.5, 0.75, 1.0, 1.5, 2.0].map((mult) => {
-                    const isSelected = portionMultiplier === mult;
+                {/* Integrated Meal Type Selector */}
+                <View style={styles.mealTypeRow}>
+                  {mealTypes.map((type) => {
+                    const isSelected = mealType === type;
                     return (
                       <TouchableOpacity
-                        key={mult}
+                        key={type}
                         style={[
-                          styles.portionPill,
+                          styles.mealTypePill,
                           {
                             backgroundColor: isSelected
                               ? isDark
-                                ? "rgba(151,71,255,0.25)"
-                                : "rgba(151,71,255,0.12)"
-                              : theme.colors.backgroundSecondary,
-                            borderColor: isSelected ? "#9747FF" : theme.colors.border,
+                                ? "rgba(103,198,148,0.22)"
+                                : "rgba(103,198,148,0.14)"
+                              : isDark
+                              ? "rgba(255,255,255,0.04)"
+                              : "rgba(0,0,0,0.03)",
+                            borderColor: isSelected
+                              ? (theme.colors.success || "#67C694")
+                              : theme.colors.border,
                           },
                         ]}
-                        onPress={() => handleMultiplierChange(mult)}
-                        activeOpacity={0.8}
+                        onPress={() => setMealType(type)}
                       >
                         <Text
                           style={[
-                            styles.portionPillText,
+                            styles.mealTypeText,
                             {
-                              color: isSelected ? "#9747FF" : theme.colors.textSecondary,
+                              color: isSelected
+                                ? (theme.colors.success || "#67C694")
+                                : theme.colors.textSecondary,
                               fontWeight: isSelected ? "700" : "500",
                             },
                           ]}
                         >
-                          {mult === 1.0 ? "1x Normal" : `${mult}x`}
+                          {type}
                         </Text>
                       </TouchableOpacity>
                     );
@@ -1495,222 +1556,432 @@ export default function MealLogFlowModal({
                 </View>
               </View>
 
-              {/* Primary Macro Rings / Cards */}
-              <View style={styles.macrosSection}>
-                <View style={styles.macroHeaderRow}>
-                  <Text style={[styles.sectionHeading, { color: theme.colors.text }]}>
-                    Macro Breakdown
-                  </Text>
+              {/* CARD 2: TOTAL ENERGY & 4 MACRO CHIPS WITH INTEGRATED PORTION SCALER */}
+              <View
+                style={[
+                  styles.nutritionSummaryCard,
+                  {
+                    backgroundColor: theme.colors.backgroundCard || theme.colors.backgroundSecondary,
+                    borderColor: theme.colors.border,
+                  },
+                ]}
+              >
+                {/* Total Calories + Edit Button Row */}
+                <View style={styles.energyHeaderRow}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => startCalorieRoll(calories)}
+                      style={{ position: "relative", alignItems: "center", justifyContent: "center" }}
+                    >
+                      {/* Radial Sparkles */}
+                      {MEAL_SPARKLES.map((sp, idx) => (
+                        <Animated.View
+                          key={idx}
+                          pointerEvents="none"
+                          style={{
+                            position: "absolute",
+                            zIndex: 10,
+                            opacity: sparkleAnim,
+                            transform: [
+                              {
+                                translateX: sparkleAnim.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [0, sp.dx],
+                                }),
+                              },
+                              {
+                                translateY: sparkleAnim.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [0, sp.dy],
+                                }),
+                              },
+                              {
+                                scale: sparkleAnim.interpolate({
+                                  inputRange: [0, 0.6, 1],
+                                  outputRange: [0.2, 1.2, 0.9],
+                                }),
+                              },
+                            ],
+                          }}
+                        >
+                          <MaterialCommunityIcons name={sp.icon as any} size={sp.size} color={sp.color} />
+                        </Animated.View>
+                      ))}
+
+                      {/* Animated Badge & Flame */}
+                      <Animated.View
+                        style={{
+                          transform: [{ scale: ringScaleAnim }],
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <LinearGradient
+                          colors={["#FF7A00", "#FF4500"]}
+                          style={styles.calorieIconBadge}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 1 }}
+                        >
+                          <MaterialCommunityIcons name="fire" size={18} color="#FFF" />
+                        </LinearGradient>
+                      </Animated.View>
+                    </TouchableOpacity>
+
+                    <View>
+                      <Text style={[styles.energyValue, { color: theme.colors.text }]}>
+                        {displayedCalories} <Text style={{ fontSize: 14, fontWeight: "600" }}>kcal</Text>
+                      </Text>
+                      <Text style={[styles.energySub, { color: theme.colors.textMuted }]}>
+                        Estimated Energy
+                      </Text>
+                    </View>
+                  </View>
+
                   <TouchableOpacity
                     style={[
-                      styles.macroEditHeaderBtn,
+                      styles.editMacrosQuickBtn,
                       {
+                        borderColor: theme.colors.border,
                         backgroundColor: isDark
-                          ? "rgba(151,71,255,0.22)"
-                          : "rgba(151,71,255,0.12)",
-                        borderColor: isDark
-                          ? "rgba(151,71,255,0.4)"
-                          : "rgba(151,71,255,0.25)",
+                          ? "rgba(255,255,255,0.06)"
+                          : "rgba(0,0,0,0.04)",
                       },
                     ]}
                     onPress={handleOpenEditMacros}
                     activeOpacity={0.8}
-                    accessibilityLabel="Edit macro sizes"
+                    accessibilityLabel="Edit macro values manually"
                   >
-                    <Ionicons name="pencil" size={13} color="#9747FF" />
-                    <Text style={styles.macroEditHeaderBtnText}>Edit Macros</Text>
+                    <Ionicons name="pencil" size={12} color={theme.colors.text} />
+                    <Text style={[styles.editMacrosQuickText, { color: theme.colors.text }]}>Edit</Text>
                   </TouchableOpacity>
                 </View>
 
-                {/* Calories Highlight Card */}
-                <TouchableOpacity
-                  activeOpacity={0.88}
-                  onPress={handleOpenEditMacros}
-                >
-                  <LinearGradient
-                    colors={["#9747FF", "#7C3AED"]}
-                    style={styles.caloriesBanner}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                  >
-                    <View>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                        <Text style={styles.caloriesLabel}>TOTAL ENERGY</Text>
-                        <Ionicons name="pencil" size={11} color="rgba(255,255,255,0.8)" />
-                      </View>
-                      <Text style={styles.caloriesValue}>{calories} kcal</Text>
-                    </View>
-                    <MaterialCommunityIcons name="fire" size={36} color="rgba(255,255,255,0.8)" />
-                  </LinearGradient>
-                </TouchableOpacity>
-
-                {/* 4 Macro Cards: Protein, Carbs, Fat, Fiber */}
-                <View style={styles.macroCardsGrid}>
-                  {/* Protein */}
+                {/* 4 Clean Inline Macro Chips */}
+                <View style={styles.macroChipsRow}>
                   <TouchableOpacity
                     style={[
-                      styles.macroCard,
+                      styles.macroChip,
                       {
-                        backgroundColor: theme.colors.backgroundCard || theme.colors.backgroundSecondary,
-                        borderColor: theme.colors.border,
+                        backgroundColor: isDark ? "rgba(103,198,148,0.12)" : "rgba(103,198,148,0.08)",
+                        borderColor: "rgba(103,198,148,0.25)",
                       },
                     ]}
                     onPress={handleOpenEditMacros}
                     activeOpacity={0.8}
                   >
-                    <View style={[styles.macroPillBadge, { backgroundColor: "rgba(151,71,255,0.15)" }]}>
-                      <Text style={[styles.macroPillText, { color: "#9747FF" }]}>PROTEIN</Text>
-                    </View>
-                    <Text style={[styles.macroNum, { color: theme.colors.text }]}>{protein}g</Text>
-                    <Text style={[styles.macroSub, { color: theme.colors.textMuted }]}>
-                      {Math.round(protein * 4)} kcal
+                    <Text style={[styles.macroChipLabel, { color: theme.colors.success || "#67C694" }]}>PROTEIN</Text>
+                    <Text style={[styles.macroChipVal, { color: theme.colors.text }]}>{protein}g</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.macroChip,
+                      {
+                        backgroundColor: isDark ? "rgba(245,158,11,0.12)" : "rgba(245,158,11,0.08)",
+                        borderColor: "rgba(245,158,11,0.25)",
+                      },
+                    ]}
+                    onPress={handleOpenEditMacros}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[styles.macroChipLabel, { color: "#F59E0B" }]}>CARBS</Text>
+                    <Text style={[styles.macroChipVal, { color: theme.colors.text }]}>{carbs}g</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.macroChip,
+                      {
+                        backgroundColor: isDark ? "rgba(236,72,153,0.12)" : "rgba(236,72,153,0.08)",
+                        borderColor: "rgba(236,72,153,0.25)",
+                      },
+                    ]}
+                    onPress={handleOpenEditMacros}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[styles.macroChipLabel, { color: "#EC4899" }]}>FAT</Text>
+                    <Text style={[styles.macroChipVal, { color: theme.colors.text }]}>{fat}g</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.macroChip,
+                      {
+                        backgroundColor: isDark ? "rgba(14,165,233,0.12)" : "rgba(14,165,233,0.08)",
+                        borderColor: "rgba(14,165,233,0.25)",
+                      },
+                    ]}
+                    onPress={handleOpenEditMacros}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[styles.macroChipLabel, { color: "#0EA5E9" }]}>FIBER</Text>
+                    <Text style={[styles.macroChipVal, { color: theme.colors.text }]}>{fiber}g</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Serving Portion Selector directly under macros */}
+                <View style={[styles.portionInlineRow, { borderTopColor: theme.colors.border }]}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                    <MaterialCommunityIcons name="scale" size={15} color={theme.colors.textSecondary} />
+                    <Text style={[styles.portionInlineLabel, { color: theme.colors.textSecondary }]}>
+                      Portion:
                     </Text>
-                  </TouchableOpacity>
-
-                  {/* Carbs */}
-                  <TouchableOpacity
-                    style={[
-                      styles.macroCard,
-                      {
-                        backgroundColor: theme.colors.backgroundCard || theme.colors.backgroundSecondary,
-                        borderColor: theme.colors.border,
-                      },
-                    ]}
-                    onPress={handleOpenEditMacros}
-                    activeOpacity={0.8}
-                  >
-                    <View style={[styles.macroPillBadge, { backgroundColor: "rgba(245,158,11,0.15)" }]}>
-                      <Text style={[styles.macroPillText, { color: "#F59E0B" }]}>CARBS</Text>
-                    </View>
-                    <Text style={[styles.macroNum, { color: theme.colors.text }]}>{carbs}g</Text>
-                    <Text style={[styles.macroSub, { color: theme.colors.textMuted }]}>
-                      {Math.round(carbs * 4)} kcal
-                    </Text>
-                  </TouchableOpacity>
-
-                  {/* Fat */}
-                  <TouchableOpacity
-                    style={[
-                      styles.macroCard,
-                      {
-                        backgroundColor: theme.colors.backgroundCard || theme.colors.backgroundSecondary,
-                        borderColor: theme.colors.border,
-                      },
-                    ]}
-                    onPress={handleOpenEditMacros}
-                    activeOpacity={0.8}
-                  >
-                    <View style={[styles.macroPillBadge, { backgroundColor: "rgba(236,72,153,0.15)" }]}>
-                      <Text style={[styles.macroPillText, { color: "#EC4899" }]}>FAT</Text>
-                    </View>
-                    <Text style={[styles.macroNum, { color: theme.colors.text }]}>{fat}g</Text>
-                    <Text style={[styles.macroSub, { color: theme.colors.textMuted }]}>
-                      {Math.round(fat * 9)} kcal
-                    </Text>
-                  </TouchableOpacity>
-
-                  {/* Fiber */}
-                  <TouchableOpacity
-                    style={[
-                      styles.macroCard,
-                      {
-                        backgroundColor: theme.colors.backgroundCard || theme.colors.backgroundSecondary,
-                        borderColor: theme.colors.border,
-                      },
-                    ]}
-                    onPress={handleOpenEditMacros}
-                    activeOpacity={0.8}
-                  >
-                    <View style={[styles.macroPillBadge, { backgroundColor: "rgba(16,185,129,0.15)" }]}>
-                      <Text style={[styles.macroPillText, { color: "#10B981" }]}>FIBER</Text>
-                    </View>
-                    <Text style={[styles.macroNum, { color: theme.colors.text }]}>{fiber}g</Text>
-                    <Text style={[styles.macroSub, { color: theme.colors.textMuted }]}>Digestion</Text>
-                  </TouchableOpacity>
+                  </View>
+                  <View style={styles.portionPillsRow}>
+                    {[0.5, 0.75, 1.0, 1.5, 2.0].map((mult) => {
+                      const isSelected = portionMultiplier === mult;
+                      return (
+                        <TouchableOpacity
+                          key={mult}
+                          style={[
+                            styles.portionPill,
+                            {
+                              backgroundColor: isSelected
+                                ? (theme.colors.success || "#67C694")
+                                : isDark
+                                ? "rgba(255,255,255,0.05)"
+                                : "rgba(0,0,0,0.03)",
+                              borderColor: isSelected
+                                ? (theme.colors.success || "#67C694")
+                                : theme.colors.border,
+                            },
+                          ]}
+                          onPress={() => handleMultiplierChange(mult)}
+                          activeOpacity={0.8}
+                        >
+                          <Text
+                            style={[
+                              styles.portionPillText,
+                              {
+                                color: isSelected ? "#FFF" : theme.colors.textSecondary,
+                                fontWeight: isSelected ? "700" : "500",
+                              },
+                            ]}
+                          >
+                            {mult === 1.0 ? "1x" : `${mult}x`}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
                 </View>
               </View>
 
-              {/* Nutritionist Notes */}
-              {nutritionNotes ? (
+              {/* CARD 3: DETECTED ITEMS & NUTRITIONIST NOTES */}
+              {ingredients.length > 0 && (
                 <View
                   style={[
-                    styles.notesBox,
+                    styles.ingredientsCard,
                     {
-                      backgroundColor: isDark ? "rgba(151,71,255,0.12)" : "rgba(151,71,255,0.06)",
-                      borderColor: isDark ? "rgba(151,71,255,0.3)" : "rgba(151,71,255,0.2)",
+                      backgroundColor: theme.colors.backgroundCard || theme.colors.backgroundSecondary,
+                      borderColor: theme.colors.border,
                     },
                   ]}
                 >
-                  <Ionicons name="sparkles" size={16} color="#9747FF" style={{ marginTop: 2 }} />
-                  <Text style={[styles.notesText, { color: theme.colors.text }]}>
-                    {nutritionNotes}
-                  </Text>
-                </View>
-              ) : null}
+                  <View style={styles.ingredientsCardHeader}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <MaterialCommunityIcons name="format-list-bulleted" size={16} color={theme.colors.text} />
+                      <Text style={[styles.ingredientsCardTitle, { color: theme.colors.text }]}>
+                        Detected Items ({ingredients.length})
+                      </Text>
+                    </View>
+                  </View>
 
-              {/* Detected Ingredients List */}
-              {ingredients.length > 0 && (
-                <View style={styles.ingredientsSection}>
-                  <Text style={[styles.sectionHeading, { color: theme.colors.text }]}>
-                    Detected Ingredients ({ingredients.length})
-                  </Text>
-                  <View
-                    style={[
-                      styles.ingredientsCard,
-                      {
-                        backgroundColor: theme.colors.backgroundCard || theme.colors.backgroundSecondary,
-                        borderColor: theme.colors.border,
-                      },
-                    ]}
-                  >
-                    {ingredients.map((ing, idx) => (
-                      <View
-                        key={idx}
-                        style={[
-                          styles.ingredientRow,
-                          idx < ingredients.length - 1 && {
-                            borderBottomWidth: StyleSheet.hairlineWidth,
-                            borderBottomColor: theme.colors.border,
-                          },
-                        ]}
+                  {ingredients.map((ing, idx) => (
+                    <View
+                      key={idx}
+                      style={[
+                        styles.ingredientRow,
+                        idx < ingredients.length - 1 && {
+                          borderBottomWidth: StyleSheet.hairlineWidth,
+                          borderBottomColor: theme.colors.border,
+                        },
+                      ]}
+                    >
+                      <View style={{ flex: 1, paddingRight: 8 }}>
+                        <Text style={[styles.ingredientName, { color: theme.colors.text }]}>
+                          {ing.name}
+                        </Text>
+                        {ing.quantity ? (
+                          <Text style={[styles.ingredientQty, { color: theme.colors.textMuted }]}>
+                            {ing.quantity}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <View style={styles.ingredientMacros}>
+                        <Text style={[styles.ingredientCal, { color: theme.colors.text }]}>
+                          {ing.calories} kcal
+                        </Text>
+                        <Text style={[styles.ingredientMacroText, { color: theme.colors.textSecondary }]}>
+                          P: {ing.protein}g • C: {ing.carbs}g • F: {ing.fat}g
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        style={styles.removeIngBtn}
+                        onPress={() => handleRemoveIngredient(idx)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        accessibilityLabel={`Remove ${ing.name}`}
                       >
-                        <View style={{ flex: 1, paddingRight: 8 }}>
-                          <Text style={[styles.ingredientName, { color: theme.colors.text }]}>
-                            {ing.name}
-                          </Text>
-                          {ing.quantity ? (
-                            <Text style={[styles.ingredientQty, { color: theme.colors.textMuted }]}>
-                              {ing.quantity}
-                            </Text>
-                          ) : null}
-                        </View>
-                        <View style={styles.ingredientMacros}>
-                          <Text style={[styles.ingredientCal, { color: theme.colors.text }]}>
-                            {ing.calories} kcal
-                          </Text>
-                          <Text style={[styles.ingredientMacroText, { color: theme.colors.textSecondary }]}>
-                            P: {ing.protein}g • C: {ing.carbs}g • F: {ing.fat}g
-                          </Text>
-                        </View>
+                        <Ionicons
+                          name="close-circle-outline"
+                          size={18}
+                          color={isDark ? "#F87171" : "#EF4444"}
+                        />
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+
+                  {/* Nutritionist AI Notes */}
+                  {nutritionNotes ? (
+                    <View
+                      style={[
+                        styles.notesBox,
+                        {
+                          backgroundColor: isDark
+                            ? "rgba(103,198,148,0.1)"
+                            : "rgba(103,198,148,0.06)",
+                          borderColor: "rgba(103,198,148,0.25)",
+                        },
+                      ]}
+                    >
+                      <Ionicons name="sparkles" size={14} color={theme.colors.success || "#67C694"} style={{ marginTop: 2 }} />
+                      <Text style={[styles.notesText, { color: theme.colors.text }]}>
+                        {nutritionNotes}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              )}
+
+              {/* CARD 4: DIETARY & ALLERGEN SAFETY (CLEAN & COMPACT) */}
+              <View
+                style={[
+                  styles.dietaryCompactCard,
+                  {
+                    backgroundColor: theme.colors.backgroundCard || theme.colors.backgroundSecondary,
+                    borderColor: theme.colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.dietaryCompactHeader}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <MaterialCommunityIcons name="shield-check" size={16} color={theme.colors.success || "#67C694"} />
+                    <Text style={[styles.dietaryCompactTitle, { color: theme.colors.text }]}>
+                      Dietary & Safety
+                    </Text>
+                  </View>
+
+                  {!showAddCustomTag && (
+                    <TouchableOpacity
+                      style={[
+                        styles.addTagSmallBtn,
+                        {
+                          borderColor: theme.colors.border,
+                          backgroundColor: isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.03)",
+                        },
+                      ]}
+                      onPress={() => setShowAddCustomTag(true)}
+                    >
+                      <Ionicons name="add" size={12} color={theme.colors.textSecondary} />
+                      <Text style={[styles.addTagSmallText, { color: theme.colors.textSecondary }]}>
+                        Add Tag
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                {/* Allergen Advisories (if any) */}
+                {allergenAlerts.length > 0 && (
+                  <View style={styles.allergenAlertRow}>
+                    {allergenAlerts.map((alert, idx) => (
+                      <View key={`alert-${idx}`} style={styles.allergenAlertPill}>
+                        <Text style={styles.allergenAlertPillText}>⚠️ {alert}</Text>
                         <TouchableOpacity
-                          style={styles.removeIngBtn}
-                          onPress={() => handleRemoveIngredient(idx)}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                          accessibilityLabel={`Remove ${ing.name}`}
+                          onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                            setAllergenAlerts((prev) => prev.filter((_, i) => i !== idx));
+                          }}
+                          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                         >
-                          <Ionicons
-                            name="trash-outline"
-                            size={16}
-                            color={isDark ? "#F87171" : "#EF4444"}
-                          />
+                          <Ionicons name="close-circle" size={13} color="#D97706" />
                         </TouchableOpacity>
                       </View>
                     ))}
                   </View>
-                </View>
-              )}
+                )}
 
-              {/* Water Quick-Log Chip Row */}
+                {/* Verified Dietary Tags */}
+                <View style={styles.dietaryTagsWrap}>
+                  {dietaryTags.map((tag, idx) => (
+                    <View key={`diet-${idx}`} style={styles.dietaryVerifiedPill}>
+                      <Text style={styles.dietaryVerifiedPillText}>🌱 {tag}</Text>
+                      <TouchableOpacity
+                        onPress={() => {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                          setDietaryTags((prev) => prev.filter((_, i) => i !== idx));
+                        }}
+                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                      >
+                        <Ionicons name="close-circle" size={13} color="#059669" />
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+
+                  {dietaryTags.length === 0 && allergenAlerts.length === 0 && (
+                    <Text style={[styles.safeNoAllergenText, { color: theme.colors.textMuted }]}>
+                      ✓ No common allergens or restrictions flagged
+                    </Text>
+                  )}
+                </View>
+
+                {/* Inline Add Custom Tag Input */}
+                {showAddCustomTag && (
+                  <View style={styles.customTagInputRow}>
+                    <TextInput
+                      style={[
+                        styles.customTagTextInput,
+                        {
+                          color: theme.colors.text,
+                          backgroundColor: isDark ? "#1E2028" : "#F4F6F9",
+                          borderColor: theme.colors.border,
+                        },
+                      ]}
+                      placeholder="e.g. Nut Allergy, Keto, Halal"
+                      placeholderTextColor={theme.colors.textMuted}
+                      value={customTagInput}
+                      onChangeText={setCustomTagInput}
+                      autoFocus
+                      maxLength={30}
+                    />
+                    <TouchableOpacity
+                      style={[styles.customTagAddBtn, { backgroundColor: theme.colors.success || "#67C694" }]}
+                      onPress={() => {
+                        const trimmed = customTagInput.trim();
+                        if (trimmed && !dietaryTags.includes(trimmed)) {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+                          setDietaryTags((prev) => [...prev, trimmed]);
+                        }
+                        setCustomTagInput("");
+                        setShowAddCustomTag(false);
+                      }}
+                    >
+                      <Text style={styles.customTagAddBtnText}>Add</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.customTagCancelBtn, { borderColor: theme.colors.border }]}
+                      onPress={() => {
+                        setCustomTagInput("");
+                        setShowAddCustomTag(false);
+                      }}
+                    >
+                      <Ionicons name="close" size={16} color={theme.colors.textMuted} />
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+
+              {/* CARD 5: HYDRATION QUICK LOG */}
               <View
                 style={[
                   styles.waterQuickLogBox,
@@ -1723,7 +1994,7 @@ export default function MealLogFlowModal({
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                   <Ionicons name="water" size={16} color="#38BDF8" />
                   <Text style={[styles.waterBoxLabel, { color: theme.colors.text }]}>
-                    Hydration with this meal:
+                    Hydration:
                   </Text>
                 </View>
                 <View style={styles.waterPillsRow}>
@@ -1739,7 +2010,9 @@ export default function MealLogFlowModal({
                               ? isDark
                                 ? "rgba(56,189,248,0.25)"
                                 : "rgba(56,189,248,0.12)"
-                              : theme.colors.backgroundSecondary,
+                              : isDark
+                              ? "rgba(255,255,255,0.05)"
+                              : "rgba(0,0,0,0.03)",
                             borderColor: isSelected ? "#38BDF8" : theme.colors.border,
                           },
                         ]}
@@ -1758,7 +2031,7 @@ export default function MealLogFlowModal({
                             },
                           ]}
                         >
-                          {amt === 0 ? "No Water" : `+${amt}ml`}
+                          {amt === 0 ? "None" : `+${amt}ml`}
                         </Text>
                       </TouchableOpacity>
                     );
@@ -1766,211 +2039,258 @@ export default function MealLogFlowModal({
                 </View>
               </View>
 
-              {/* Action Buttons: Save & Retake */}
+              {/* PRIMARY ACTION BUTTONS: EVEN SIZED (DISCARD & SAVE) */}
               <View style={styles.bottomButtonsRow}>
                 <TouchableOpacity
-                  style={[styles.saveBtn, { backgroundColor: "#9747FF" }]}
+                  style={[
+                    styles.discardBtn,
+                    {
+                      backgroundColor: isDark
+                        ? "rgba(255, 255, 255, 0.05)"
+                        : "rgba(0, 0, 0, 0.02)",
+                      borderColor: isDark
+                        ? "rgba(255, 255, 255, 0.9)"
+                        : "rgba(0, 0, 0, 0.22)",
+                    },
+                  ]}
+                  onPress={handleDisownMeal}
+                  disabled={saving}
+                  activeOpacity={0.75}
+                  accessibilityLabel="Discard meal"
+                >
+                  <Ionicons
+                    name="trash-outline"
+                    size={17}
+                    color={isDark ? "#FFFFFF" : theme.colors.text}
+                  />
+                  <Text
+                    style={[
+                      styles.discardBtnText,
+                      { color: isDark ? "#FFFFFF" : theme.colors.text },
+                    ]}
+                  >
+                    Discard
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.saveBtn,
+                    {
+                      backgroundColor: theme.colors.success || "#67C694",
+                      shadowColor: "#67C694",
+                      shadowOffset: { width: 0, height: 4 },
+                      shadowOpacity: 0.35,
+                      shadowRadius: 8,
+                      elevation: 4,
+                    },
+                  ]}
                   onPress={handleSaveMeal}
                   disabled={saving}
                   activeOpacity={0.85}
+                  accessibilityLabel="Save meal"
                 >
                   {saving ? (
                     <ActivityIndicator size="small" color="#FFF" />
                   ) : (
-                    <>
-                      <Ionicons name="checkmark-circle" size={20} color="#FFF" />
-                      <Text style={styles.saveBtnText}>Save Meal</Text>
-                    </>
+                    <LinearGradient
+                      colors={["#67C694", "#4CAF50"]}
+                      style={styles.saveBtnGradient}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                    >
+                      <Ionicons name="checkmark-circle" size={19} color="#FFF" />
+                      <Text style={styles.saveBtnText}>Save</Text>
+                    </LinearGradient>
                   )}
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.retakeBtn,
-                    {
-                      backgroundColor: theme.colors.backgroundSecondary,
-                      borderColor: theme.colors.border,
-                    },
-                  ]}
-                  onPress={() => setStep("capture")}
-                  disabled={saving}
-                  activeOpacity={0.85}
-                >
-                  <Ionicons name="reload" size={16} color={theme.colors.text} />
-                  <Text style={[styles.retakeBtnText, { color: theme.colors.text }]}>
-                    Try Again
-                  </Text>
                 </TouchableOpacity>
               </View>
             </View>
           )}
-        </ScrollView>
-
-        {/* AI ANALYZING COLLAPSIBLE BOTTOM SHEET DIALOG */}
-        <Modal
-          visible={analyzing}
-          transparent={true}
-          animationType="slide"
-          onRequestClose={() => {
-            Alert.alert(
-              "Meal Analysis in Progress",
-              "Would you like to continue in the background or cancel?",
-              [
-                { text: "Continue in Background", onPress: handleSendToBackground },
-                { text: "Cancel Analysis", style: "destructive", onPress: handleCancelAnalysis },
-                { text: "Stay Here", style: "cancel" },
-              ]
-            );
-          }}
-        >
-          <View style={styles.sheetOverlay}>
-            <View
-              style={[
-                styles.analyzingCard,
-                {
-                  backgroundColor: theme.colors.background,
-                  borderColor: theme.colors.border,
-                  paddingBottom: Math.max(insets.bottom, 20) + 16,
-                },
+            </ScrollView>
+          ) : (
+            <ScrollView
+              style={{ flex: 1 }}
+              contentContainerStyle={[
+                styles.scrollContent,
+                { paddingBottom: Math.max(insets.bottom, 24) + 20 },
               ]}
+              showsVerticalScrollIndicator={false}
             >
-              {/* Drag Handle */}
-              <View style={styles.sheetHandlePill} />
+              {/* TOP IMAGE PREVIEW AREA REPLACING WHITE / BLANK VOID */}
+              <View style={styles.analyzingTopImageContainer}>
+                {imageUri ? (
+                  <View style={styles.analyzingImageWrapper}>
+                    <ExpoImage
+                      source={{ uri: imageUri }}
+                      style={styles.analyzingTopImage}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                    />
+                    <LinearGradient
+                      colors={["rgba(0,0,0,0.5)", "transparent", "rgba(0,0,0,0.85)"]}
+                      style={StyleSheet.absoluteFill}
+                    />
+                    <View style={styles.analyzingScanBadge}>
+                      <Ionicons name="scan-outline" size={14} color={theme.colors.success || "#67C694"} />
+                      <Text style={styles.analyzingScanBadgeText}>Iness AI Vision Scanner Active</Text>
+                    </View>
+                  </View>
+                ) : (
+                  <View style={[styles.analyzingImageFallback, { backgroundColor: isDark ? "#12141A" : "#1A1D24" }]}>
+                    <MaterialCommunityIcons name="food-apple" size={56} color={theme.colors.success || "#67C694"} />
+                    <Text style={{ color: "#FFF", fontSize: 13, fontWeight: "600", marginTop: 8 }}>
+                      Analyzing Nutrition Data
+                    </Text>
+                  </View>
+                )}
+              </View>
 
-              {/* Header with Title and Cancel Button */}
-              <View style={styles.analyzingHeaderRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.analyzingTitle, { color: theme.colors.text }]}>
-                    Analyzing Meal with AI...
-                  </Text>
-                  <Text style={[styles.analyzingSubtitle, { color: theme.colors.textSecondary }]}>
-                    Stay here to review immediately, or process in background
+              <View
+                style={[
+                  styles.analyzingCard,
+                  {
+                    backgroundColor: theme.colors.background,
+                    borderColor: theme.colors.border,
+                    paddingBottom: Math.max(insets.bottom, 20) + 16,
+                  },
+                ]}
+              >
+                {/* Header with Title and Cancel Button */}
+                <View style={styles.analyzingHeaderRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.analyzingTitle, { color: theme.colors.text }]}>
+                      Analyzing Meal with AI...
+                    </Text>
+                    <Text style={[styles.analyzingSubtitle, { color: theme.colors.textSecondary }]}>
+                      Stay here to review immediately, or process in background
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Center Emblem with Signature Green Shade */}
+                <LinearGradient
+                  colors={["#67C694", "#4CAF50"]}
+                  style={styles.analyzingEmblem}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                >
+                  <Ionicons name="sparkles" size={26} color="#FFF" />
+                </LinearGradient>
+
+                <ActivityIndicator
+                  size="large"
+                  color={theme.colors.success || "#67C694"}
+                  style={{ marginVertical: 10 }}
+                />
+
+                {/* Dynamic Status Progress Indicator */}
+                <View
+                  style={[
+                    styles.analyzingStepBadge,
+                    {
+                      backgroundColor: isDark
+                        ? "rgba(103,198,148,0.14)"
+                        : "rgba(103,198,148,0.1)",
+                      borderColor: isDark
+                        ? "rgba(103,198,148,0.3)"
+                        : "rgba(103,198,148,0.22)",
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="sync"
+                    size={14}
+                    color={theme.colors.success || "#67C694"}
+                  />
+                  <Text
+                    style={[
+                      styles.analyzingStepText,
+                      { color: theme.colors.success || "#67C694" },
+                    ]}
+                  >
+                    {analysisStepIndex === 0
+                      ? "Identifying dish ingredients & items..."
+                      : analysisStepIndex === 1
+                      ? "Calculating portion calories & macros..."
+                      : "Finalizing health score & dietary attributes..."}
                   </Text>
                 </View>
-                <TouchableOpacity
+
+                <View
                   style={[
-                    styles.analyzingCloseBtn,
+                    styles.analyzingTipBox,
                     {
                       backgroundColor: isDark
-                        ? "rgba(255,255,255,0.08)"
-                        : "rgba(0,0,0,0.05)",
-                    },
-                  ]}
-                  onPress={handleCancelAnalysis}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  accessibilityLabel="Cancel analysis"
-                >
-                  <Ionicons name="close" size={18} color={theme.colors.text} />
-                </TouchableOpacity>
-              </View>
-
-              <LinearGradient
-                colors={["#9747FF", "#6825C9"]}
-                style={styles.analyzingEmblem}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-              >
-                <Ionicons name="sparkles" size={26} color="#FFF" />
-              </LinearGradient>
-
-              <ActivityIndicator
-                size="large"
-                color={theme.colors.success || "#67C694"}
-                style={{ marginVertical: 10 }}
-              />
-
-              {/* Dynamic Status Progress Indicator */}
-              <View
-                style={[
-                  styles.analyzingStepBadge,
-                  {
-                    backgroundColor: isDark
-                      ? "rgba(103,198,148,0.14)"
-                      : "rgba(103,198,148,0.1)",
-                    borderColor: isDark
-                      ? "rgba(103,198,148,0.3)"
-                      : "rgba(103,198,148,0.22)",
-                  },
-                ]}
-              >
-                <Ionicons
-                  name="sync"
-                  size={14}
-                  color={theme.colors.success || "#67C694"}
-                />
-                <Text
-                  style={[
-                    styles.analyzingStepText,
-                    { color: theme.colors.success || "#67C694" },
-                  ]}
-                >
-                  {analysisStepIndex === 0
-                    ? "Identifying dish ingredients & items..."
-                    : analysisStepIndex === 1
-                    ? "Calculating portion calories & macros..."
-                    : "Finalizing health score & dietary attributes..."}
-                </Text>
-              </View>
-
-              <View
-                style={[
-                  styles.analyzingTipBox,
-                  {
-                    backgroundColor: isDark
-                      ? "rgba(255,255,255,0.04)"
-                      : "rgba(0,0,0,0.03)",
-                    borderColor: theme.colors.border,
-                  },
-                ]}
-              >
-                <Ionicons name="information-circle-outline" size={16} color={theme.colors.textMuted} />
-                <Text style={[styles.analyzingTipText, { color: theme.colors.textSecondary }]}>
-                  You can stay right here for instant review, or send this to the background to freely explore Iness while it finishes.
-                </Text>
-              </View>
-
-              {/* Action Buttons: Continue in Background + Cancel */}
-              <View style={styles.analyzingActionsRow}>
-                {/* Optional Process in Background Button */}
-                <TouchableOpacity
-                  style={[
-                    styles.minimizeBtn,
-                    {
-                      backgroundColor: theme.colors.success || "#67C694",
-                      borderColor: theme.colors.success || "#67C694",
-                    },
-                  ]}
-                  onPress={handleSendToBackground}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="cloud-download-outline" size={18} color="#FFF" />
-                  <Text style={[styles.minimizeBtnText, { color: "#FFF" }]}>
-                    Process in Background
-                  </Text>
-                </TouchableOpacity>
-
-                {/* Cancel Button */}
-                <TouchableOpacity
-                  style={[
-                    styles.cancelAnalysisBtn,
-                    {
+                        ? "rgba(255,255,255,0.04)"
+                        : "rgba(0,0,0,0.03)",
                       borderColor: theme.colors.border,
-                      backgroundColor: isDark
-                        ? "rgba(255,255,255,0.06)"
-                        : "rgba(0,0,0,0.04)",
                     },
                   ]}
-                  onPress={handleCancelAnalysis}
-                  activeOpacity={0.7}
                 >
-                  <Text style={[styles.cancelAnalysisBtnText, { color: theme.colors.textSecondary }]}>
-                    Cancel Analysis
+                  <Ionicons name="information-circle-outline" size={16} color={theme.colors.textMuted} />
+                  <Text style={[styles.analyzingTipText, { color: theme.colors.textSecondary }]}>
+                    You can stay right here for instant review, or send this to the background to freely explore Iness while it finishes.
                   </Text>
-                </TouchableOpacity>
+                </View>
+
+                {/* Action Buttons: Continue in Background + Cancel (Green Primary CTA) */}
+                <View style={styles.analyzingActionsRow}>
+                  {/* Optional Process in Background Button (Green Shade) */}
+                  <TouchableOpacity
+                    style={[
+                      styles.minimizeBtn,
+                      {
+                        backgroundColor: theme.colors.success || "#67C694",
+                        borderColor: theme.colors.success || "#67C694",
+                        shadowColor: "#67C694",
+                        shadowOffset: { width: 0, height: 4 },
+                        shadowOpacity: 0.35,
+                        shadowRadius: 8,
+                        elevation: 4,
+                      },
+                    ]}
+                    onPress={handleSendToBackground}
+                    activeOpacity={0.8}
+                  >
+                    <LinearGradient
+                      colors={["#67C694", "#4CAF50"]}
+                      style={styles.minimizeBtnGradient}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                    >
+                      <Ionicons name="cloud-download-outline" size={18} color="#FFF" />
+                      <Text style={[styles.minimizeBtnText, { color: "#FFF" }]}>
+                        Process in Background
+                      </Text>
+                    </LinearGradient>
+                  </TouchableOpacity>
+
+                  {/* Cancel Button */}
+                  <TouchableOpacity
+                    style={[
+                      styles.cancelAnalysisBtn,
+                      {
+                        borderColor: theme.colors.border,
+                        backgroundColor: isDark
+                          ? "rgba(255,255,255,0.06)"
+                          : "rgba(0,0,0,0.04)",
+                      },
+                    ]}
+                    onPress={handleCancelAnalysis}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.cancelAnalysisBtnText, { color: theme.colors.textSecondary }]}>
+                      Cancel Analysis
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
-            </View>
-          </View>
-        </Modal>
+            </ScrollView>
+          )}
+          </KeyboardAvoidingView>
+        </View>
+      </View>
 
         {/* EDIT MACROS BOTTOM SHEET MODAL */}
         <Modal
@@ -2397,10 +2717,11 @@ export default function MealLogFlowModal({
                 showsVerticalScrollIndicator={false}
                 bouncesZoom={true}
               >
-                <Image
+                <ExpoImage
                   source={{ uri: imageUri }}
                   style={styles.viewerImage}
-                  resizeMode="contain"
+                  contentFit="contain"
+                  cachePolicy="memory-disk"
                 />
               </ScrollView>
             )}
@@ -2589,17 +2910,46 @@ export default function MealLogFlowModal({
             handleAcceptPolicy();
           }}
         />
-      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  sheetModalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.55)",
+    justifyContent: "flex-end",
+  },
+  sheetModalContainer: {
+    width: "100%",
+    maxHeight: "92%",
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    overflow: "hidden",
+  },
+  disownBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    marginTop: 10,
+  },
+  disownBtnText: {
+    color: "#EF4444",
+    fontSize: 14,
+    fontWeight: "700",
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 16,
+    paddingTop: 6,
     paddingBottom: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
@@ -2629,6 +2979,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 16,
+    paddingBottom: 60,
   },
   stepContainer: {
     gap: 16,
@@ -2664,19 +3015,67 @@ const styles = StyleSheet.create({
   },
   capturePlaceholder: {
     width: "100%",
-    borderRadius: 20,
+    borderRadius: 24,
     borderWidth: 1,
     padding: 24,
     alignItems: "center",
+    position: "relative",
+    overflow: "hidden",
+  },
+  viewfinderCorner: {
+    position: "absolute",
+    width: 20,
+    height: 20,
+  },
+  cornerTL: {
+    top: 12,
+    left: 12,
+    borderTopWidth: 2.5,
+    borderLeftWidth: 2.5,
+    borderTopLeftRadius: 6,
+  },
+  cornerTR: {
+    top: 12,
+    right: 12,
+    borderTopWidth: 2.5,
+    borderRightWidth: 2.5,
+    borderTopRightRadius: 6,
+  },
+  cornerBL: {
+    bottom: 12,
+    left: 12,
+    borderBottomWidth: 2.5,
+    borderLeftWidth: 2.5,
+    borderBottomLeftRadius: 6,
+  },
+  cornerBR: {
+    bottom: 12,
+    right: 12,
+    borderBottomWidth: 2.5,
+    borderRightWidth: 2.5,
+    borderBottomRightRadius: 6,
+  },
+  viewfinderStatusPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 14,
+    marginBottom: 14,
+  },
+  viewfinderStatusText: {
+    fontSize: 11,
+    fontWeight: "700",
   },
   cameraEmblem: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
     justifyContent: "center",
     alignItems: "center",
     marginBottom: 14,
-    shadowColor: "#9747FF",
+    shadowColor: "#67C694",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.35,
     shadowRadius: 8,
@@ -2692,36 +3091,43 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: "center",
     lineHeight: 18,
-    maxWidth: 280,
+    maxWidth: 290,
     marginBottom: 20,
   },
-  actionButtonsRow: {
-    flexDirection: "row",
-    gap: 12,
+  actionButtonsCol: {
     width: "100%",
+    gap: 10,
+    marginTop: 6,
   },
   primaryActionBtn: {
-    flex: 1,
+    width: "100%",
+    borderRadius: 16,
+    overflow: "hidden",
+  },
+  primaryActionBtnGradient: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    paddingVertical: 14,
-    borderRadius: 16,
+    paddingVertical: 15,
   },
   secondaryActionBtn: {
-    flex: 1,
+    width: "100%",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    paddingVertical: 14,
+    paddingVertical: 13,
     borderRadius: 16,
     borderWidth: 1,
   },
+  secondaryActionBtnText: {
+    fontSize: 14,
+    fontWeight: "600",
+  },
   actionBtnText: {
     color: "#FFF",
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "700",
   },
   hintCard: {
@@ -2768,17 +3174,20 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: "700",
   },
-  reviewHeaderCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: 18,
+  reviewHeroCard: {
+    borderRadius: 20,
     borderWidth: 1,
     padding: 14,
+    gap: 12,
+  },
+  reviewHeroTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
   },
   reviewThumb: {
-    width: 64,
-    height: 64,
-    borderRadius: 12,
+    width: 68,
+    height: 68,
+    borderRadius: 14,
   },
   inputLabelSmall: {
     fontSize: 10,
@@ -2798,7 +3207,6 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   healthScoreText: {
-    color: "#10B981",
     fontSize: 11,
     fontWeight: "700",
   },
@@ -2816,39 +3224,86 @@ const styles = StyleSheet.create({
   mealTypeText: {
     fontSize: 12,
   },
-  portionSection: {
-    borderRadius: 16,
+  nutritionSummaryCard: {
+    borderRadius: 20,
     borderWidth: 1,
-    padding: 12,
-    gap: 10,
+    padding: 16,
+    gap: 14,
   },
-  portionHeaderRow: {
+  energyHeaderRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
   },
-  portionTitle: {
-    fontSize: 13,
+  calorieIconBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  energyValue: {
+    fontSize: 22,
+    fontWeight: "800",
+    letterSpacing: -0.5,
+  },
+  energySub: {
+    fontSize: 11,
+    fontWeight: "500",
+  },
+  editMacrosQuickBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  editMacrosQuickText: {
+    fontSize: 11,
     fontWeight: "700",
   },
-  portionBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    backgroundColor: "rgba(151,71,255,0.15)",
+  macroChipsRow: {
+    flexDirection: "row",
+    gap: 8,
   },
-  portionBadgeText: {
-    color: "#9747FF",
-    fontSize: 11,
+  macroChip: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: "center",
+  },
+  macroChipLabel: {
+    fontSize: 9,
     fontWeight: "800",
+    letterSpacing: 0.5,
+    marginBottom: 3,
+  },
+  macroChipVal: {
+    fontSize: 15,
+    fontWeight: "800",
+  },
+  portionInlineRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  portionInlineLabel: {
+    fontSize: 12,
+    fontWeight: "600",
   },
   portionPillsRow: {
     flexDirection: "row",
     gap: 6,
   },
   portionPill: {
-    flex: 1,
-    paddingVertical: 7,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
     borderRadius: 10,
     borderWidth: 1,
     alignItems: "center",
@@ -2856,86 +3311,28 @@ const styles = StyleSheet.create({
   portionPillText: {
     fontSize: 11,
   },
-  macrosSection: {
-    gap: 10,
-  },
-  sectionHeading: {
-    fontSize: 15,
-    fontWeight: "700",
-  },
-  caloriesBanner: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderRadius: 16,
-  },
-  caloriesLabel: {
-    color: "rgba(255,255,255,0.85)",
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.5,
-  },
-  caloriesValue: {
-    color: "#FFF",
-    fontSize: 26,
-    fontWeight: "800",
-  },
-  macroCardsGrid: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  macroCard: {
-    flex: 1,
-    padding: 10,
-    borderRadius: 14,
-    borderWidth: 1,
-    alignItems: "center",
-  },
-  macroPillBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    marginBottom: 6,
-  },
-  macroPillText: {
-    fontSize: 9,
-    fontWeight: "800",
-  },
-  macroNum: {
-    fontSize: 16,
-    fontWeight: "800",
-  },
-  macroSub: {
-    fontSize: 10,
-    marginTop: 2,
-  },
-  notesBox: {
-    flexDirection: "row",
-    gap: 8,
-    padding: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
-  notesText: {
-    fontSize: 12,
-    lineHeight: 18,
-    flex: 1,
-  },
-  ingredientsSection: {
-    gap: 8,
-  },
   ingredientsCard: {
-    borderRadius: 16,
+    borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: 14,
+    paddingBottom: 10,
+    gap: 2,
+  },
+  ingredientsCardHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 12,
+  },
+  ingredientsCardTitle: {
+    fontSize: 14,
+    fontWeight: "700",
   },
   ingredientRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingVertical: 10,
+    paddingVertical: 9,
   },
   ingredientName: {
     fontSize: 13,
@@ -2958,42 +3355,104 @@ const styles = StyleSheet.create({
   },
   removeIngBtn: {
     padding: 6,
-    marginLeft: 10,
+    marginLeft: 8,
     alignItems: "center",
     justifyContent: "center",
   },
-  bottomButtonsRow: {
+  notesBox: {
     flexDirection: "row",
-    gap: 10,
+    gap: 8,
+    padding: 10,
+    borderRadius: 12,
+    borderWidth: 1,
     marginTop: 8,
   },
-  saveBtn: {
-    flex: 2,
+  notesText: {
+    fontSize: 12,
+    lineHeight: 17,
+    flex: 1,
+  },
+  dietaryCompactCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 14,
+    gap: 10,
+  },
+  dietaryCompactHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  dietaryCompactTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  addTagSmallBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  addTagSmallText: {
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  allergenAlertRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  dietaryTagsWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  safeNoAllergenText: {
+    fontSize: 11,
+    fontWeight: "500",
+    fontStyle: "italic",
+  },
+  bottomButtonsRow: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 10,
+    alignItems: "center",
+  },
+  discardBtn: {
+    flex: 1,
+    height: 52,
+    borderRadius: 16,
+    borderWidth: 1.5,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    paddingVertical: 14,
+  },
+  discardBtnText: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  saveBtn: {
+    flex: 1,
+    height: 52,
     borderRadius: 16,
+    overflow: "hidden",
+  },
+  saveBtnGradient: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingHorizontal: 12,
   },
   saveBtnText: {
     color: "#FFF",
     fontSize: 15,
     fontWeight: "700",
-  },
-  retakeBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingVertical: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
-  retakeBtnText: {
-    fontSize: 13,
-    fontWeight: "600",
   },
   bgProcessingBanner: {
     flexDirection: "row",
@@ -3012,14 +3471,55 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 12,
     fontWeight: "600",
-    color: "#9747FF",
+    color: "#67C694",
   },
   analyzingOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.7)",
+    backgroundColor: "rgba(0,0,0,0.85)",
     justifyContent: "center",
     alignItems: "center",
     paddingHorizontal: 24,
+  },
+  analyzingTopImageContainer: {
+    width: "100%",
+    height: 220,
+    borderRadius: 20,
+    overflow: "hidden",
+    marginBottom: 16,
+  },
+  analyzingImageWrapper: {
+    width: "100%",
+    height: "100%",
+    position: "relative",
+  },
+  analyzingTopImage: {
+    width: "100%",
+    height: "100%",
+  },
+  analyzingScanBadge: {
+    position: "absolute",
+    top: 50,
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: "rgba(0,0,0,0.65)",
+    borderWidth: 1,
+    borderColor: "rgba(103,198,148,0.5)",
+  },
+  analyzingScanBadgeText: {
+    color: "#FFF",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  analyzingImageFallback: {
+    width: "100%",
+    height: "100%",
+    justifyContent: "center",
+    alignItems: "center",
   },
   analyzingCard: {
     borderTopLeftRadius: 28,
@@ -3028,6 +3528,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 12,
     alignItems: "center",
+    width: "100%",
   },
   analyzingHeaderRow: {
     flexDirection: "row",
@@ -3050,6 +3551,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     marginBottom: 16,
+    shadowColor: "#67C694",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 6,
   },
   analyzingTitle: {
     fontSize: 17,
@@ -3093,14 +3599,16 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   minimizeBtn: {
+    width: "100%",
+    borderRadius: 14,
+    overflow: "hidden",
+  },
+  minimizeBtnGradient: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    width: "100%",
-    paddingVertical: 13,
-    borderRadius: 14,
-    borderWidth: 1,
+    paddingVertical: 14,
   },
   minimizeBtnText: {
     fontSize: 14,
@@ -3133,14 +3641,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   macroEditHeaderBtnText: {
-    color: "#9747FF",
+    color: "#67C694",
     fontSize: 12,
     fontWeight: "700",
   },
   sheetOverlay: {
     flex: 1,
     justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.65)",
+    backgroundColor: "rgba(0,0,0,0.85)",
   },
   sheetBackdrop: {
     position: "absolute",
@@ -3150,6 +3658,7 @@ const styles = StyleSheet.create({
     bottom: 0,
   },
   sheetCard: {
+    width: "100%",
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     borderWidth: 1,
@@ -3498,6 +4007,7 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.65)",
   },
   consentCard: {
+    width: "100%",
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     borderWidth: 1,

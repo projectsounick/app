@@ -85,7 +85,7 @@ const OnboardingScreen = () => {
 
         const response = await userService.updateUser(cleanData);
         if (response.success) {
-          safeRouter.navigate("/secondsplashscreen");
+          safeRouter.replace("/secondsplashscreen");
         } else {
           setSnackbarMessage(response.message || "Failed to save. Please try again.");
           setSnackbarVisible(true);

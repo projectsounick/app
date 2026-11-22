@@ -8,7 +8,6 @@ import {
   ImageSourcePropType,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { useRouter } from "expo-router";
 import { DietPlanDetails, DietPlan } from "@/src/interfaces/planInterface";
 import DietPlanDetailsModal from "@/src/Modals/DietPlanDetailsModal";
 import { useGlobalTheme } from "@/src/Theme/ThemeContext";
@@ -39,7 +38,6 @@ const CurrentPlanCard: React.FC<PlanCardProps> = ({
   dietPlanAssignDate,
 }) => {
   const theme = useGlobalTheme();
-  const router = useRouter();
   const [modalVisible, setModalVisible] = useState(false);
   const manualSummaryItems = descItems.filter(
     (item) => item && item !== manualDescription

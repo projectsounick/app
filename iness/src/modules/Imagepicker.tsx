@@ -10,6 +10,7 @@ import {
   Modal,
   Alert,
   AccessibilityInfo,
+  Dimensions,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
@@ -42,6 +43,74 @@ const ImagePickerButton: React.FC = () => {
   const [captureRequest, setCaptureRequest] = useState<CaptureRequest | null>(null);
   const [mediaActionModalVisible, setMediaActionModalVisible] = useState(false);
   const [mealLogModalVisible, setMealLogModalVisible] = useState(false);
+  const [pendingMealImage, setPendingMealImage] = useState<{
+    uri: string;
+    base64: string | null;
+  } | null>(null);
+
+  const handleLogMealWithAi = async (source: "camera" | "gallery" = "camera") => {
+    setMediaActionModalVisible(false);
+    try {
+      if (source === "camera") {
+        if (Platform.OS === "android") {
+          const { status } = await ImagePicker.requestCameraPermissionsAsync();
+          if (status !== "granted") {
+            Alert.alert(
+              "Camera permission required",
+              "Allow camera access to capture your meal plate or nutrition label."
+            );
+            setPendingMealImage(null);
+            setMealLogModalVisible(true);
+            return;
+          }
+        }
+
+        const result = await ImagePicker.launchCameraAsync({
+          allowsEditing: true,
+          aspect: [4, 3],
+          quality: 0.65,
+          base64: true,
+        });
+
+        if (!result.canceled && result.assets && result.assets[0]) {
+          const asset = result.assets[0];
+          setPendingMealImage({
+            uri: asset.uri,
+            base64: asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null,
+          });
+          setMealLogModalVisible(true);
+        } else {
+          // Camera cancelled; open meal modal so user can pick gallery or retry
+          setPendingMealImage(null);
+          setMealLogModalVisible(true);
+        }
+      } else {
+        const result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions.Images,
+          allowsEditing: true,
+          aspect: [4, 3],
+          quality: 0.65,
+          base64: true,
+        });
+
+        if (!result.canceled && result.assets && result.assets[0]) {
+          const asset = result.assets[0];
+          setPendingMealImage({
+            uri: asset.uri,
+            base64: asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null,
+          });
+          setMealLogModalVisible(true);
+        } else {
+          setPendingMealImage(null);
+          setMealLogModalVisible(true);
+        }
+      }
+    } catch (err: any) {
+      console.warn("Meal logging launch error:", err);
+      setPendingMealImage(null);
+      setMealLogModalVisible(true);
+    }
+  };
 
   const [visible, setVisible] = useState(false);
   const onClose = () => setVisible(false);
@@ -261,12 +330,20 @@ const ImagePickerButton: React.FC = () => {
   ];
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} pointerEvents="box-none">
+      {menuOpen && (
+        <TouchableOpacity
+          activeOpacity={1}
+          style={styles.menuBackdrop}
+          onPress={closeMenu}
+        />
+      )}
       {subButtons.map((btn: any, idx) => {
         const { x, y, scale } = interpolatePosition(angles[idx]);
         return (
           <Animated.View
             key={btn.key}
+            pointerEvents={menuOpen ? "auto" : "none"}
             style={[
               styles.subButton,
               { transform: [{ translateX: x }, { translateY: y }, { scale }] },
@@ -338,16 +415,42 @@ const ImagePickerButton: React.FC = () => {
             </View>
 
             <View style={styles.captureButtons}>
-              {/* Option 1: AI Meal Log */}
+              {/* Option 1: AI Meal Log via Camera */}
               <TouchableOpacity
                 style={styles.cleanOptionCard}
                 activeOpacity={0.7}
-                onPress={() => {
-                  setMediaActionModalVisible(false);
-                  setMealLogModalVisible(true);
-                }}
+                onPress={() => handleLogMealWithAi("camera")}
                 accessibilityRole="button"
-                accessibilityLabel="Log meal with AI"
+                accessibilityLabel="Log meal with AI camera"
+              >
+                <View
+                  style={[
+                    styles.cleanOptionIconBox,
+                    {
+                      backgroundColor: isDark
+                        ? "rgba(103,198,148,0.18)"
+                        : "rgba(103,198,148,0.1)",
+                    },
+                  ]}
+                >
+                  <Ionicons name="camera" size={20} color={theme.colors.success || "#67C694"} />
+                </View>
+                <View style={{ flex: 1, marginLeft: 12 }}>
+                  <Text style={styles.cleanOptionTitle}>Log Meal with AI</Text>
+                  <Text style={styles.cleanOptionSub}>
+                    Snap food plate or label to analyze calories & macros
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={theme.colors.textSecondary} />
+              </TouchableOpacity>
+
+              {/* Option 2: AI Meal Log via Gallery */}
+              <TouchableOpacity
+                style={styles.cleanOptionCard}
+                activeOpacity={0.7}
+                onPress={() => handleLogMealWithAi("gallery")}
+                accessibilityRole="button"
+                accessibilityLabel="Log meal from gallery"
               >
                 <View
                   style={[
@@ -359,18 +462,18 @@ const ImagePickerButton: React.FC = () => {
                     },
                   ]}
                 >
-                  <Ionicons name="sparkles" size={20} color="#9747FF" />
+                  <Ionicons name="image-outline" size={20} color="#9747FF" />
                 </View>
                 <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text style={styles.cleanOptionTitle}>Log Meal with AI</Text>
+                  <Text style={styles.cleanOptionTitle}>Meal from Gallery</Text>
                   <Text style={styles.cleanOptionSub}>
-                    Scan plate or label for calories & macros
+                    Select saved food photo to calculate nutrition
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={theme.colors.textSecondary} />
               </TouchableOpacity>
 
-              {/* Option 2: Transformation Media */}
+              {/* Option 3: Transformation Media */}
               <TouchableOpacity
                 style={styles.cleanOptionCard}
                 activeOpacity={0.7}
@@ -409,7 +512,13 @@ const ImagePickerButton: React.FC = () => {
       {/* AI Meal Log Flow Modal */}
       <MealLogFlowModal
         visible={mealLogModalVisible}
-        onClose={() => setMealLogModalVisible(false)}
+        onClose={() => {
+          setMealLogModalVisible(false);
+          setPendingMealImage(null);
+        }}
+        initialImageUri={pendingMealImage?.uri}
+        initialBase64={pendingMealImage?.base64 || undefined}
+        autoAnalyze={!!pendingMealImage}
       />
 
       <Modal
@@ -499,6 +608,15 @@ const ImagePickerButton: React.FC = () => {
 export default memo(ImagePickerButton);
 
 const getStyles = (theme: any, isDark: boolean) => StyleSheet.create({
+  menuBackdrop: {
+    position: "absolute",
+    bottom: -100,
+    left: -Dimensions.get("window").width,
+    width: Dimensions.get("window").width * 2,
+    height: Dimensions.get("window").height * 2,
+    backgroundColor: "transparent",
+    zIndex: 50,
+  },
   container: {
     justifyContent: "flex-end", // bottom center
     alignItems: "center",

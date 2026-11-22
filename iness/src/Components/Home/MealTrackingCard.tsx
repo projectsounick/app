@@ -8,7 +8,9 @@ import {
   LayoutAnimation,
   Platform,
   UIManager,
+  Alert,
 } from "react-native";
+import * as ImagePicker from "expo-image-picker";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Circle } from "react-native-svg";
@@ -108,6 +110,14 @@ const MealTrackingCard = memo(function MealTrackingCard() {
   const [maintenanceVisible, setMaintenanceVisible] = useState<boolean>(false);
   const [bgJobState, setBgJobState] = useState<"none" | "analyzing" | "ready">("none");
   const [isCollapsed, setIsCollapsed] = useState<boolean>(true);
+  const pollingRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopPolling = useCallback(() => {
+    if (pollingRef.current) {
+      clearInterval(pollingRef.current);
+      pollingRef.current = null;
+    }
+  }, []);
 
   const toggleCollapse = useCallback(() => {
     if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -125,13 +135,21 @@ const MealTrackingCard = memo(function MealTrackingCard() {
         if (res.success && res.status === "completed") {
           setBgJobState("ready");
           setIsCollapsed(false);
+          stopPolling();
         } else if (res.status === "pending" || res.status === "processing") {
           setBgJobState("analyzing");
+          if (!pollingRef.current) {
+            pollingRef.current = setInterval(() => {
+              checkBgJobStatus();
+            }, 4000);
+          }
         } else {
           setBgJobState("none");
+          stopPolling();
         }
       } else {
-        // Also check if any recent completed unreviewed job on backend exists
+        stopPolling();
+        // Check once on mount if any recent completed unreviewed job on backend exists
         const res = await mealLogService.getMealAnalysisJobStatus(undefined, true);
         if (res.success && res.status === "completed" && !res.isReviewed) {
           setBgJobState("ready");
@@ -142,20 +160,68 @@ const MealTrackingCard = memo(function MealTrackingCard() {
       }
     } catch {
       setBgJobState("none");
+      stopPolling();
     }
-  }, []);
+  }, [stopPolling]);
 
-  const handleOpenMealLogging = useCallback(() => {
+  const [pendingMealImage, setPendingMealImage] = useState<{
+    uri: string;
+    base64: string | null;
+  } | null>(null);
+  const isLaunchingCameraRef = React.useRef(false);
+
+  const handleOpenMealLogging = useCallback(async () => {
+    if (isLaunchingCameraRef.current) return;
     if (data?.isLocked) {
       setMaintenanceVisible(true);
-    } else {
+      return;
+    }
+    isLaunchingCameraRef.current = true;
+    try {
+      if (Platform.OS === "android") {
+        const { status } = await ImagePicker.requestCameraPermissionsAsync();
+        if (status !== "granted") {
+          Alert.alert(
+            "Camera permission required",
+            "Allow camera access to capture your meal plate or nutrition label."
+          );
+          setPendingMealImage(null);
+          setModalVisible(true);
+          return;
+        }
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.65,
+        base64: true,
+      });
+
+      if (!result.canceled && result.assets && result.assets[0]) {
+        const asset = result.assets[0];
+        setPendingMealImage({
+          uri: asset.uri,
+          base64: asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null,
+        });
+        setModalVisible(true);
+      } else {
+        setPendingMealImage(null);
+        setModalVisible(true);
+      }
+    } catch {
+      setPendingMealImage(null);
       setModalVisible(true);
+    } finally {
+      isLaunchingCameraRef.current = false;
     }
   }, [data?.isLocked]);
 
-  const fetchDailyData = useCallback(async () => {
+  const fetchDailyData = useCallback(async (bypassCache: boolean = false) => {
     try {
-      const res = await mealLogService.getDailyMeals();
+      const d = new Date();
+      const localDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const res = await mealLogService.getDailyMeals(localDate, bypassCache);
       if (res && res.success) {
         setData(res);
       }
@@ -170,29 +236,31 @@ const MealTrackingCard = memo(function MealTrackingCard() {
     fetchDailyData();
     checkBgJobStatus();
 
-    const interval = setInterval(() => {
-      checkBgJobStatus();
-    }, 4000);
-
     // Listen to real-time meal logged events from modal or quick action
     const onMealLogged = () => {
-      fetchDailyData();
+      fetchDailyData(true);
+      checkBgJobStatus();
+    };
+
+    const onJobStarted = () => {
       checkBgJobStatus();
     };
 
     eventBus.on("meal-logged", onMealLogged);
     eventBus.on("open-meal-logging", handleOpenMealLogging);
-    eventBus.on("meal-job-background-started", checkBgJobStatus);
+    eventBus.on("meal-job-background-started", onJobStarted);
     eventBus.on("meal-job-completed", checkBgJobStatus);
+    eventBus.on("meal-job-dismissed", checkBgJobStatus);
 
     return () => {
-      clearInterval(interval);
+      stopPolling();
       eventBus.off("meal-logged", onMealLogged);
       eventBus.off("open-meal-logging", handleOpenMealLogging);
-      eventBus.off("meal-job-background-started", checkBgJobStatus);
+      eventBus.off("meal-job-background-started", onJobStarted);
       eventBus.off("meal-job-completed", checkBgJobStatus);
+      eventBus.off("meal-job-dismissed", checkBgJobStatus);
     };
-  }, [fetchDailyData, checkBgJobStatus, handleOpenMealLogging]);
+  }, [fetchDailyData, checkBgJobStatus, handleOpenMealLogging, stopPolling]);
 
   const dailyTotals = data?.dailyTotals || {
     calories: 0,
@@ -291,7 +359,7 @@ const MealTrackingCard = memo(function MealTrackingCard() {
             />
           </TouchableOpacity>
 
-          {/* Quick Arrow Action to Log Meal directly (Green theme shade) */}
+          {/* Quick Camera Action to Log Meal directly (Green theme shade) */}
           <TouchableOpacity
             style={[
               styles.arrowBtn,
@@ -299,15 +367,15 @@ const MealTrackingCard = memo(function MealTrackingCard() {
             ]}
             onPress={handleOpenMealLogging}
             activeOpacity={0.8}
-            accessibilityLabel="Log a meal with AI"
+            accessibilityLabel="Capture meal with AI"
           >
-            <Ionicons name="arrow-forward" size={16} color="#FFF" />
+            <Ionicons name="camera" size={17} color="#FFF" />
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* BACKGROUND ANALYSIS STATUS BANNER (shown when not collapsed or if active) */}
-      {!isCollapsed && bgJobState !== "none" && (
+      {/* BACKGROUND ANALYSIS STATUS BANNER (always visible when active, even if collapsed) */}
+      {bgJobState !== "none" && (
         <TouchableOpacity
           style={[
             styles.bgAnalysisBanner,
@@ -607,8 +675,14 @@ const MealTrackingCard = memo(function MealTrackingCard() {
       {/* MEAL LOG FLOW MODAL */}
       <MealLogFlowModal
         visible={modalVisible}
-        onClose={() => setModalVisible(false)}
+        onClose={() => {
+          setModalVisible(false);
+          setPendingMealImage(null);
+        }}
         onMealSaved={fetchDailyData}
+        initialImageUri={pendingMealImage?.uri}
+        initialBase64={pendingMealImage?.base64 || undefined}
+        autoAnalyze={!!pendingMealImage}
       />
 
       {/* MEAL MAINTENANCE BOTTOM SHEET */}
@@ -834,7 +908,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 12,
     borderWidth: 1,
-    marginTop: 10,
+    marginTop: 4,
+    marginBottom: 12,
     gap: 8,
   },
   bgAnalysisBannerText: {

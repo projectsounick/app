@@ -270,6 +270,8 @@ const UpcomingSessionsCard = memo(() => {
             ref={scrollRef}
             horizontal
             showsHorizontalScrollIndicator={false}
+            nestedScrollEnabled={true}
+            directionalLockEnabled={true}
             snapToInterval={cardWidth + SPACING}
             decelerationRate="fast"
             bounces={false}

@@ -108,11 +108,15 @@ export async function initializeHealthConnect(showSettingsAlert: boolean = true,
   try {
     console.log(`${LOG_PREFIX.HEALTHKIT} Initializing Health Connect...`);
     
-    // Step 1: Initialize Health Connect
-    const initialized = await HealthConnect.initialize();
+    // Step 1: Initialize Health Connect with timeout protection
+    const initPromise = HealthConnect.initialize();
+    const timeoutPromise = new Promise<boolean>((resolve) =>
+      setTimeout(() => resolve(false), 5000)
+    );
+    const initialized = await Promise.race([initPromise, timeoutPromise]);
     
     if (!initialized) {
-      console.error(`${LOG_PREFIX.HEALTHKIT} Health Connect initialization failed`);
+      console.error(`${LOG_PREFIX.HEALTHKIT} Health Connect initialization failed or timed out`);
       if (showSettingsAlert) {
         showHealthConnectNotInstalledModal();
       }
@@ -136,7 +140,12 @@ export async function initializeHealthConnect(showSettingsAlert: boolean = true,
       );
     }
 
-    const grantedPermissions = await HealthConnect.requestPermission(permissions);
+    // Permission request with 20s timeout protection against unresponsive activities
+    const permPromise = HealthConnect.requestPermission(permissions);
+    const permTimeoutPromise = new Promise<any[]>((resolve) =>
+      setTimeout(() => resolve([]), 20000)
+    );
+    const grantedPermissions = (await Promise.race([permPromise, permTimeoutPromise])) || [];
     
     console.log(`${LOG_PREFIX.HEALTHKIT} Permission request result:`, grantedPermissions);
 

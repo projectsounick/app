@@ -81,7 +81,7 @@ const TestimonialsCarousel = memo(() => {
         // Only capture horizontal swipes, allow vertical scrolling
         return Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 10;
       },
-      onPanResponderTerminationRequest: () => false, // Don't allow parent to take over
+      onPanResponderTerminationRequest: () => true, // Allow parent vertical scroll to take over
       onPanResponderRelease: (_, { dx, vx }) => {
         if (testimonials.length === 0) return;
         if (Math.abs(dx) > 50 || Math.abs(vx) > 0.5) {

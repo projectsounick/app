@@ -12,11 +12,12 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
 import { fetchWrapper } from "@/src/helpers/fetchWrapper";
 import { config } from "@/src/shared/config";
 import SessionHealthOverview from "@/src/modules/SessionHealthOverview";
+import { calendarUtils } from "@/src/utils/calendarUtils";
 
 const baseUrl = `${config.apiUrl}/api`;
 
@@ -366,6 +367,35 @@ function SessionDetails() {
 
         {/* Action Buttons */}
         <View style={styles.actionsContainer}>
+          {/* 1-Tap Native Calendar Add */}
+          <TouchableOpacity
+            style={[
+              styles.actionButton,
+              {
+                backgroundColor: theme.colors.backgroundCard || theme.colors.background,
+                borderWidth: 1.5,
+                borderColor: theme.colors.divider,
+                marginBottom: 12,
+              },
+            ]}
+            onPress={() => {
+              calendarUtils.addSessionToCalendar({
+                title: planName || serviceName || "1-on-1 Fitness Session",
+                sessionDate: session.sessionDate,
+                sessionTime: session.sessionTime,
+                durationMinutes: session.sessionDuration,
+                description: `Training session with ${session.trainerDetails?.name || "Iness Trainer"}. Status: ${session.sessionStatus}`,
+                location: session.sessionAddress || (session.sessionType === "online" ? "Iness App Live Video" : "Gym Studio"),
+              });
+            }}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="calendar-outline" size={22} color={theme.colors.text} />
+            <Text style={[styles.actionButtonText, { color: theme.colors.text }]}>
+              Add to Calendar
+            </Text>
+          </TouchableOpacity>
+
           {canComplete && (
             <TouchableOpacity
               style={[styles.actionButton, styles.completeButton]}

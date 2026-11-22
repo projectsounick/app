@@ -143,6 +143,8 @@ function OffersCards() {
         data={offers}
         horizontal
         showsHorizontalScrollIndicator={false}
+        nestedScrollEnabled={true}
+        directionalLockEnabled={true}
         contentContainerStyle={contentStyle}
         snapToInterval={itemLength}
         snapToAlignment="start"

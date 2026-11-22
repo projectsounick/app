@@ -16,7 +16,9 @@ import {
   FontAwesome5,
   MaterialIcons,
   Ionicons,
+  MaterialCommunityIcons,
 } from "@expo/vector-icons";
+import { safeRouter } from "@/src/utils/safeRouter";
 import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
 import { Session } from "@/src/interfaces/sessionInterface";
 
@@ -78,11 +80,14 @@ function SessionCalendarContent({
     const dateString = new Date(s.sessionDate).toLocaleDateString("en-CA", {
       timeZone: "Asia/Kolkata",
     });
+    const hasWorkout = Array.isArray(s.workouts) && s.workouts.length > 0;
     markedDates[dateString] = {
       customStyles: {
-        container: { backgroundColor: s.color, borderRadius: 6 },
+        container: { backgroundColor: s.color || "#9747FF", borderRadius: 8 },
         text: { color: "#fff", fontWeight: "600" },
       },
+      hasWorkout: markedDates[dateString]?.hasWorkout || hasWorkout,
+      workoutCount: (markedDates[dateString]?.workoutCount || 0) + (hasWorkout ? s.workouts.length : 0),
     };
   });
 
@@ -283,6 +288,163 @@ function SessionCalendarContent({
           </View>
         )}
 
+        {/* Workout Assigned Section */}
+        {Array.isArray(session.workouts) && session.workouts.length > 0 && (
+          <View
+            style={{
+              backgroundColor: isDark
+                ? theme.colors.backgroundCard
+                : "#F8F5FF",
+              borderRadius: 14,
+              padding: 12,
+              marginBottom: 12,
+              borderWidth: 1,
+              borderColor: isDark ? theme.colors.border : "#EAE0FF",
+            }}
+          >
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: 8,
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
+                <View
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: 14,
+                    backgroundColor: theme.colors.secondPrimary,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    marginRight: 8,
+                  }}
+                >
+                  <MaterialCommunityIcons
+                    name="dumbbell"
+                    size={16}
+                    color="#FFFFFF"
+                  />
+                </View>
+                <Text
+                  style={{
+                    fontSize: theme.fontSizes.regularSmall,
+                    fontWeight: "700",
+                    color: theme.colors.text,
+                    fontFamily: theme.fonts.bold,
+                    flex: 1,
+                  }}
+                  numberOfLines={1}
+                >
+                  Assigned Workout ({session.workouts.length} exercises)
+                </Text>
+              </View>
+
+              {session.workoutProgress?.isFullyCompleted ? (
+                <View
+                  style={{
+                    backgroundColor: "#E8F5E9",
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    borderRadius: 10,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: "#2E7D32",
+                      fontSize: 11,
+                      fontWeight: "700",
+                    }}
+                  >
+                    ✓ 100% Done
+                  </Text>
+                </View>
+              ) : session.workoutProgress?.completionPercentage > 0 ? (
+                <View
+                  style={{
+                    backgroundColor: "#FFF3E0",
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    borderRadius: 10,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: "#E65100",
+                      fontSize: 11,
+                      fontWeight: "700",
+                    }}
+                  >
+                    {session.workoutProgress.completionPercentage}% Done
+                  </Text>
+                </View>
+              ) : (
+                <View
+                  style={{
+                    backgroundColor: "#EDE7F6",
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    borderRadius: 10,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: theme.colors.secondPrimary,
+                      fontSize: 11,
+                      fontWeight: "600",
+                    }}
+                  >
+                    Pending
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            <TouchableOpacity
+              onPress={() => {
+                onClose();
+                safeRouter.navigate({
+                  pathname: "/dashboard/sessionWorkoutTracking" as any,
+                  params: {
+                    sessionId: session._id,
+                    sessionDate: session.sessionDate,
+                    trainerName: session.trainer?.name || "",
+                  },
+                });
+              }}
+              style={{
+                backgroundColor: theme.colors.secondPrimary,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                paddingVertical: 10,
+                borderRadius: 10,
+                marginTop: 4,
+              }}
+            >
+              <MaterialCommunityIcons
+                name="clipboard-check-outline"
+                size={18}
+                color="#FFFFFF"
+                style={{ marginRight: 6 }}
+              />
+              <Text
+                style={{
+                  color: "#FFFFFF",
+                  fontWeight: "700",
+                  fontSize: theme.fontSizes.regularSmall,
+                }}
+              >
+                {session.workoutProgress?.isFullyCompleted
+                  ? "View Completed Workout"
+                  : "Track Workout"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         <TouchableOpacity
           onPress={() => {
             setCurrentSession(session);
@@ -403,6 +565,83 @@ function SessionCalendarContent({
           markingType="custom"
           markedDates={markedDates}
           onDayPress={onDayPress}
+          dayComponent={({ date, state, marking }: any) => {
+            if (!date) return null;
+            const isSelected = date.dateString === selectedDate;
+            const hasMarking = !!marking?.customStyles;
+            const hasWorkout = !!marking?.hasWorkout;
+            const isToday = state === "today";
+            const isDisabled = state === "disabled";
+
+            return (
+              <TouchableOpacity
+                onPress={() => onDayPress(date)}
+                disabled={isDisabled}
+                activeOpacity={0.7}
+                style={{
+                  alignItems: "center",
+                  justifyContent: "center",
+                  minHeight: 44,
+                  width: 36,
+                  borderRadius: 8,
+                  paddingVertical: 2,
+                  backgroundColor: isSelected
+                    ? theme.colors.secondPrimary
+                    : hasMarking
+                    ? marking.customStyles?.container?.backgroundColor || "#9747FF"
+                    : "transparent",
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 14,
+                    fontWeight:
+                      hasMarking || isSelected || isToday ? "700" : "500",
+                    color:
+                      isSelected || hasMarking
+                        ? "#FFFFFF"
+                        : isToday
+                        ? theme.colors.secondPrimary
+                        : isDisabled
+                        ? theme.colors.textMuted
+                        : theme.colors.text,
+                  }}
+                >
+                  {date.day}
+                </Text>
+                {hasWorkout ? (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      marginTop: 2,
+                    }}
+                  >
+                    <MaterialCommunityIcons
+                      name="dumbbell"
+                      size={11}
+                      color={
+                        isSelected || hasMarking
+                          ? "#FFFFFF"
+                          : theme.colors.secondPrimary
+                      }
+                    />
+                  </View>
+                ) : hasMarking ? (
+                  <View
+                    style={{
+                      width: 4,
+                      height: 4,
+                      borderRadius: 2,
+                      backgroundColor: "#FFFFFF",
+                      marginTop: 3,
+                    }}
+                  />
+                ) : null}
+              </TouchableOpacity>
+            );
+          }}
           theme={{
             todayTextColor: theme.colors.secondPrimary,
             arrowColor: theme.colors.secondPrimary,

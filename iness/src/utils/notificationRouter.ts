@@ -1,4 +1,5 @@
 import eventBus from "@/event";
+import { handleAppShortcut } from "./shortcutRouter";
 
 type NotificationRouter = {
   push: (href: any) => void;
@@ -37,7 +38,20 @@ export interface NotificationNavigationData {
 }
 
 export interface NotificationData {
-  type?: "video" | "post_like" | "session" | "support_message" | "comment" | "post_deleted" | "blog" | "podcast" | "trainer_chat";
+  type?:
+    | "video"
+    | "post_like"
+    | "session"
+    | "support_message"
+    | "comment"
+    | "post_deleted"
+    | "blog"
+    | "podcast"
+    | "trainer_chat"
+    | "meal_reminder"
+    | "session_feedback"
+    | "snap_meal"
+    | string;
   navigationData?: NotificationNavigationData;
   chatId?: string;
   trainerId?: string;
@@ -79,6 +93,27 @@ export function handleNotificationNavigation(
     if (notificationData.navigationData) {
       const { screen, params } = notificationData.navigationData;
       
+      // Meal reminder: snap photo of meal with AI
+      if (notificationData.type === "meal_reminder" || notificationData.type === "snap_meal") {
+        handleAppShortcut("log_meal");
+        return;
+      }
+
+      // Session feedback notification: open feedback modal
+      if (notificationData.type === "session_feedback") {
+        router.push("/dashboard/tabs" as any);
+        setTimeout(() => {
+          try {
+            eventBus.emit("open-session-feedback", {
+              sessionId: notificationData.sessionId || params?.sessionId,
+            });
+          } catch (error) {
+            console.error("Error emitting session feedback event:", error);
+          }
+        }, 1200);
+        return;
+      }
+
       // Special handling for session notifications - open calendar
       // Only treat as session if type is explicitly "session", not if screen includes "tabs"
       if (notificationData.type === "session") {
@@ -121,6 +156,23 @@ export function handleNotificationNavigation(
       case "post_deleted":
         // Use push to maintain navigation stack
         router.push("/dashboard/tabs/feed" as any);
+        break;
+
+      case "meal_reminder":
+        handleAppShortcut("log_meal");
+        break;
+
+      case "session_feedback":
+        router.push("/dashboard/tabs" as any);
+        setTimeout(() => {
+          try {
+            eventBus.emit("open-session-feedback", {
+              sessionId: notificationData.sessionId,
+            });
+          } catch (error) {
+            console.error("Error emitting session feedback event:", error);
+          }
+        }, 1200);
         break;
 
       case "session":

@@ -16,7 +16,6 @@ import { sessionService } from "@/src/services/sessionService";
 import AvailablePlans from "@/src/Components/Train/AvaialblePlan";
 import { otherService } from "@/src/services/singleService.service";
 import eventBus from "@/event";
-import { router } from "expo-router";
 import { useGlobalTheme } from "@/src/Theme/ThemeContext";
 import CustomSnackbar from "@/src/modules/Snackbar";
 

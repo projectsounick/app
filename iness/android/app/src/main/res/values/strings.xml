@@ -2,4 +2,12 @@
   <string name="app_name">iness</string>
   <string name="expo_system_ui_user_interface_style" translatable="false">light</string>
   <string name="expo_splash_screen_resize_mode" translatable="false">contain</string>
+  <string name="shortcut_meal_short">Snap Meal</string>
+  <string name="shortcut_meal_long">Photo meal for instant AI macros</string>
+  <string name="shortcut_water_short">Log Water</string>
+  <string name="shortcut_water_long">Quick add daily hydration</string>
+  <string name="shortcut_workout_short">Start Workout</string>
+  <string name="shortcut_workout_long">Start today\'s workout</string>
+  <string name="shortcut_ai_short">Ask AI</string>
+  <string name="shortcut_ai_long">Chat with Iness AI Coach</string>
 </resources>

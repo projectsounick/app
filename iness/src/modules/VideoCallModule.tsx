@@ -30,6 +30,7 @@ interface VideoCallScreenProps {
   isHost?: boolean;
   uid: number;
   onCallEnd: () => void;
+  onPiPChange?: (isPiP: boolean) => void;
 }
 
 const { width, height } = Dimensions.get("window");
@@ -41,6 +42,7 @@ export default function VideoCallScreen({
   isHost = false,
   uid,
   onCallEnd,
+  onPiPChange,
 }: VideoCallScreenProps) {
   const agoraEngineRef = useRef<IRtcEngine | null>(null);
   const mountedRef = useRef(false);
@@ -51,6 +53,14 @@ export default function VideoCallScreen({
   const [cameraOn, setCameraOn] = useState(true);
   const [callStartTime, setCallStartTime] = useState<Date | null>(null);
   const [callDuration, setCallDuration] = useState<string>("00:00");
+  const [isPiP, setIsPiP] = useState(false);
+  const [showPostureGrid, setShowPostureGrid] = useState(false);
+
+  const togglePiP = () => {
+    const next = !isPiP;
+    setIsPiP(next);
+    onPiPChange?.(next);
+  };
 
   useEffect(() => {
     let timer: any;
@@ -412,9 +422,37 @@ export default function VideoCallScreen({
     );
   };
 
+  // 📺 Picture-in-Picture Floating Window
+  if (isPiP) {
+    return (
+      <View style={styles.pipWrapper} pointerEvents="box-none">
+        <View style={styles.pipBox}>
+          <RtcSurfaceView
+            canvas={{ uid: remoteUids[0] || 0, renderMode: 2 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <LinearGradient
+            colors={["transparent", "rgba(0,0,0,0.85)"]}
+            style={styles.pipBottomBar}
+          >
+            <TouchableOpacity onPress={togglePiP} style={styles.pipActionBtn}>
+              <Ionicons name="expand" size={14} color="#fff" />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={toggleMute} style={styles.pipActionBtn}>
+              <Ionicons name={isMuted ? "mic-off" : "mic"} size={14} color="#fff" />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={endCall} style={[styles.pipActionBtn, { backgroundColor: "#E53935" }]}>
+              <Ionicons name="call" size={14} color="#fff" />
+            </TouchableOpacity>
+          </LinearGradient>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container} edges={[]}>
-      {/* Top Bar with Timer */}
+      {/* Top Bar with Timer, PiP & Posture Grid */}
       {joined && (
         <View style={styles.topBar}>
           <LinearGradient
@@ -426,6 +464,42 @@ export default function VideoCallScreen({
             <Ionicons name="time-outline" size={18} color="#fff" />
             <Text style={styles.timerText}>{callDuration}</Text>
           </LinearGradient>
+
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            {/* Posture Grid Guide */}
+            <TouchableOpacity
+              onPress={() => setShowPostureGrid(!showPostureGrid)}
+              style={[
+                styles.topIconBtn,
+                showPostureGrid && { backgroundColor: "rgba(0, 229, 255, 0.4)", borderColor: "#00E5FF" },
+              ]}
+              accessibilityLabel="Posture Alignment Grid"
+            >
+              <MaterialCommunityIcons name="grid" size={18} color="#fff" />
+            </TouchableOpacity>
+
+            {/* Minimize / Floating PiP Window */}
+            <TouchableOpacity
+              onPress={togglePiP}
+              style={styles.topIconBtn}
+              accessibilityLabel="Minimize into Floating Video Window"
+            >
+              <Ionicons name="contract" size={18} color="#fff" />
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      {/* Posture Alignment Guide Overlay */}
+      {showPostureGrid && (
+        <View style={styles.postureGridOverlay} pointerEvents="none">
+          <View style={styles.verticalPlumbLine} />
+          <View style={[styles.horizontalPlumbLine, { top: "30%" }]} />
+          <View style={[styles.horizontalPlumbLine, { top: "50%" }]} />
+          <View style={[styles.horizontalPlumbLine, { top: "70%" }]} />
+          <View style={styles.postureLabelTag}>
+            <Text style={styles.postureLabelText}>POSTURE ALIGNMENT GUIDE</Text>
+          </View>
         </View>
       )}
 
@@ -573,6 +647,92 @@ const styles = StyleSheet.create({
     fontSize: theme.fontSizes.regular,
     fontWeight: "700",
     fontFamily: theme.fonts.bold,
+  },
+  pipWrapper: {
+    ...StyleSheet.absoluteFill,
+    justifyContent: "flex-end",
+    alignItems: "flex-end",
+    paddingRight: 16,
+    paddingBottom: Platform.OS === "ios" ? 100 : 80,
+    backgroundColor: "transparent",
+  },
+  pipBox: {
+    width: 130,
+    height: 185,
+    borderRadius: 18,
+    overflow: "hidden",
+    borderWidth: 2,
+    borderColor: "#9747FF",
+    backgroundColor: "#000",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.4,
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  pipBottomBar: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    flexDirection: "row",
+    justifyContent: "space-around",
+    alignItems: "center",
+    paddingVertical: 6,
+  },
+  pipActionBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: "rgba(255, 255, 255, 0.25)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  topIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "rgba(0, 0, 0, 0.45)",
+    justifyContent: "center",
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.25)",
+  },
+  postureGridOverlay: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 50,
+  },
+  verticalPlumbLine: {
+    position: "absolute",
+    left: "50%",
+    top: 0,
+    bottom: 0,
+    width: 1.5,
+    backgroundColor: "rgba(0, 229, 255, 0.5)",
+  },
+  horizontalPlumbLine: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    height: 1.5,
+    backgroundColor: "rgba(0, 229, 255, 0.4)",
+  },
+  postureLabelTag: {
+    position: "absolute",
+    top: 75,
+    alignSelf: "center",
+    backgroundColor: "rgba(0, 0, 0, 0.65)",
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "rgba(0, 229, 255, 0.5)",
+  },
+  postureLabelText: {
+    color: "#00E5FF",
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 1.2,
   },
   hostBadge: {
     position: "absolute",

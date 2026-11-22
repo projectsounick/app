@@ -171,6 +171,13 @@ class APICache {
   }
 
   /**
+   * Remove specific cache entry (alias for clear)
+   */
+  async remove(cacheKey: string): Promise<void> {
+    return this.clear(cacheKey);
+  }
+
+  /**
    * Clear all cache entries
    */
   async clearAll(): Promise<void> {

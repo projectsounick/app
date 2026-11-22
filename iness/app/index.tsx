@@ -62,9 +62,9 @@ const HomeScreen = () => {
         if (!isMounted) return;
 
         if (hasSession && userData?.exists && userData.data?.onboarding === true) {
-          safeRouter.navigate("/secondsplashscreen");
+          safeRouter.replace("/secondsplashscreen");
         } else if (hasSession && userData?.exists) {
-          safeRouter.navigate("/Onboarding");
+          safeRouter.replace("/Onboarding");
         } else {
           setShowSplash(false);
         }

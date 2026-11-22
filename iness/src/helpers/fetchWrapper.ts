@@ -1,5 +1,6 @@
 import { asyncStorageUtils } from "@/utils/asyncStorageUtils";
 import { userService } from "../services/user.service";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 
@@ -68,36 +69,44 @@ async function handleResponseWithRetry(
         const userId = userObj?.data?._id;
 
         if (userId) {
-          if (!refreshPromise) {
-            refreshPromise = userService
-              .generateRefreshToken(userId)
-              .finally(() => {
-                refreshPromise = null;
-              });
-          }
-          const refreshResult = await refreshPromise;
+          try {
+            if (!refreshPromise) {
+              refreshPromise = userService
+                .generateRefreshToken(userId)
+                .finally(() => {
+                  refreshPromise = null;
+                });
+            }
+            const refreshResult = await refreshPromise;
 
-          if (refreshResult.success) {
-            const newAccessToken = refreshResult.accessToken;
-            await asyncStorageUtils.updateUserAccessToken(
-              newAccessToken,
-              refreshResult.refreshToken,
-              refreshResult.refreshTokenExpiresAt
-            );
+            if (refreshResult?.success) {
+              const newAccessToken = refreshResult.accessToken;
+              await asyncStorageUtils.updateUserAccessToken(
+                newAccessToken,
+                refreshResult.refreshToken,
+                refreshResult.refreshTokenExpiresAt
+              );
 
-            // Get new auth header after token update
-            const newAuthHeader = await getAuthHeader();
-            const updatedOptions = {
-              ...requestOptions,
-              headers: {
-                ...requestOptions.headers,
-                ...newAuthHeader,
-                ...clientHeaders,
-              },
-            };
+              // Get new auth header after token update
+              const newAuthHeader = await getAuthHeader();
+              const updatedOptions = {
+                ...requestOptions,
+                headers: {
+                  ...requestOptions.headers,
+                  ...newAuthHeader,
+                  ...clientHeaders,
+                },
+              };
 
-            // Retry original request with updated access token
-            return handleResponseWithRetry(url, updatedOptions, false);
+              // Retry original request with updated access token
+              return handleResponseWithRetry(url, updatedOptions, false);
+            }
+          } catch (refreshError) {
+            // Refresh failed (network error, timeout, etc.)
+            // Don't crash the app — just fall through to throw the original 401 error.
+            // The user's session tokens in AsyncStorage are still intact, so the
+            // next request can attempt refresh again instead of hard-logging out.
+            console.error("Token refresh failed:", refreshError);
           }
         }
       }
@@ -126,7 +135,11 @@ async function getAuthHeader(): Promise<{ [key: string]: string }> {
       user = response.data;
     }
 
-    const token = user?.jwtToken || user?.accessToken;
+    let token = user?.jwtToken || user?.accessToken;
+    if (!token) {
+      // Fallback: check backup key so requests never fail due to transient storage race conditions
+      token = (await AsyncStorage.getItem("@iness_access_token")) || undefined;
+    }
     return token ? { Authorization: `Bearer ${token}` } : {};
   } catch (_error) {
     return {};

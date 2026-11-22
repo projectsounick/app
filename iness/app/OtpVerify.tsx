@@ -68,6 +68,7 @@ const OTPInputScreen = () => {
 
   //// Function to handle the submission of the OTP data---------------------/
   const handleSubmit = async () => {
+    if (loading) return;
     setLoading(true);
     try {
       let pendingLoginResponse =
@@ -141,7 +142,7 @@ const OTPInputScreen = () => {
             await AsyncStorage.removeItem("wasRedirectedFromCart");
 
             // Navigate and keep loading visible until navigation transition starts
-            safeRouter.navigate("/secondsplashscreen");
+            safeRouter.replace("/secondsplashscreen");
             
             // Set loading to false after a brief delay to ensure navigation transition has started
             setTimeout(() => {
@@ -181,6 +182,7 @@ const OTPInputScreen = () => {
 
   /// Function to handle the "Resend OTP" button press---------/
   const handleResendOtp = async () => {
+    if (otpResendLoading) return;
     try {
       setOtpResendLoading(true);
       /// Fetching the pending email from AsyncStorage---/

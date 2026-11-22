@@ -18,8 +18,8 @@ export const cartService = {
   applyDiscountCoupon,
 };
 
-//// Funciton for updating the user in using backend then storing in AsyncStorage----/
-async function getCartItems(): Promise<ApiResponseInterface> {
+//// Funciton for fetching cart items ----/
+async function getCartItems(countOnly?: boolean): Promise<ApiResponseInterface> {
   try {
     const loggedUser =
       await asyncStorageUtils.checkIfKeyExistsInAsyncStorage("user");
@@ -28,13 +28,15 @@ async function getCartItems(): Promise<ApiResponseInterface> {
     }
     let userId = loggedUser.data._id;
     let isDeleted = false;
-   let response = await fetchWrapper.get(
-      `${baseUrl}/get-cart?userId=${userId}&isDeleted=${isDeleted}`
-    );
+    let url = `${baseUrl}/get-cart?userId=${userId}&isDeleted=${isDeleted}`;
+    if (countOnly) {
+      url += "&countOnly=true";
+    }
+    let response = await fetchWrapper.get(url);
 
     return response;
   } catch (error: any) {
-    throw new Error("Error updating user: " + error.message);
+    throw new Error("Error fetching cart items: " + error.message);
   }
 }
 

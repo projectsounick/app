@@ -17,8 +17,11 @@ import {
   Modal,
   ScrollView,
   Animated,
+  Easing,
   RefreshControl,
   PanResponder,
+  KeyboardAvoidingView,
+  Keyboard,
 } from "react-native";
 let _commentLanguageFilter: any = null;
 const getCommentLanguageFilter = () => {
@@ -61,6 +64,14 @@ const screenWidth = Dimensions.get("window").width;
 const COMMENTS_PAGE_SIZE = 10;
 const FEED_FRESHNESS_MS = 30 * 1000;
 const FEED_VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 35 };
+
+const MINI_HEARTS = [
+  { dx: -46, dy: -44, size: 24, color: "#FF3040" },
+  { dx: 46, dy: -48, size: 22, color: "#FF7A00" },
+  { dx: -54, dy: -12, size: 20, color: "#FF4500" },
+  { dx: 52, dy: -14, size: 20, color: "#FF6584" },
+  { dx: 0, dy: -62, size: 26, color: "#FF1744" },
+];
 const COMMENT_REPORT_REASONS = [
   { value: "harassment", label: "Harassment or bullying" },
   { value: "hate_speech", label: "Hate speech" },
@@ -134,6 +145,9 @@ const FeedVideoPlayer = memo(function FeedVideoPlayer({
   const [playbackState, setPlaybackState] = useState(defaultFeedVideoState);
   const [hasReadyFrame, setHasReadyFrame] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
+  const [positionMillis, setPositionMillis] = useState(0);
+  const [durationMillis, setDurationMillis] = useState(0);
+  const scrubberWidthRef = useRef(0);
   const videoRef = useRef<any>(null);
   const shouldMountPlayer = isActive || showPreview;
   const videoFileExtension = getMediaFileExtension(playbackUrl);
@@ -143,16 +157,8 @@ const FeedVideoPlayer = memo(function FeedVideoPlayer({
     setIsPaused((prev) => !prev);
   }, []);
 
-  const handleExpand = useCallback(async () => {
-    try {
-      if (videoRef.current?.enterFullscreen) {
-        await videoRef.current.enterFullscreen();
-      } else {
-        onExpand?.(playbackUrl);
-      }
-    } catch {
-      onExpand?.(playbackUrl);
-    }
+  const handleExpand = useCallback(() => {
+    onExpand?.(playbackUrl);
   }, [onExpand, playbackUrl]);
 
   const videoSource = useMemo(
@@ -189,6 +195,8 @@ const FeedVideoPlayer = memo(function FeedVideoPlayer({
       setPlaybackState(defaultFeedVideoState);
       setHasReadyFrame(false);
       setIsPaused(false);
+      setPositionMillis(0);
+      setDurationMillis(0);
     }
   }, [shouldMountPlayer, playbackUrl, posterUri]);
 
@@ -262,6 +270,11 @@ const FeedVideoPlayer = memo(function FeedVideoPlayer({
 
           if (status.positionMillis >= 0) {
             setHasReadyFrame(true);
+            setPositionMillis(status.positionMillis);
+          }
+
+          if (status.durationMillis && status.durationMillis > 0) {
+            setDurationMillis(status.durationMillis);
           }
 
           updatePlaybackState({
@@ -310,6 +323,40 @@ const FeedVideoPlayer = memo(function FeedVideoPlayer({
                 color="#FFFFFF"
               />
             </TouchableOpacity>
+
+            {/* Video Scrubber / Timeline Bar */}
+            <View style={styles.videoScrubberContainer}>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                style={styles.videoProgressBarTrack}
+                onLayout={(e) => {
+                  scrubberWidthRef.current = e.nativeEvent.layout.width;
+                }}
+                onPress={async (e) => {
+                  const locationX = e.nativeEvent.locationX;
+                  if (durationMillis > 0 && scrubberWidthRef.current > 0) {
+                    const ratio = Math.max(0, Math.min(1, locationX / scrubberWidthRef.current));
+                    const targetMillis = Math.round(ratio * durationMillis);
+                    setPositionMillis(targetMillis);
+                    try {
+                      await videoRef.current?.setPositionAsync(targetMillis);
+                    } catch {}
+                  }
+                }}
+              >
+                <View
+                  style={[
+                    styles.videoProgressBarFill,
+                    {
+                      width: `${durationMillis > 0 ? Math.min(100, Math.max(0, (positionMillis / durationMillis) * 100)) : 0}%`,
+                    },
+                  ]}
+                />
+              </TouchableOpacity>
+              <Text style={styles.videoTimeText}>
+                {Math.floor(positionMillis / 60000)}:{String(Math.floor((positionMillis % 60000) / 1000)).padStart(2, "0")} / {Math.floor(durationMillis / 60000)}:{String(Math.floor((durationMillis % 60000) / 1000)).padStart(2, "0")}
+              </Text>
+            </View>
 
             <TouchableOpacity
               style={styles.videoControlBtn}
@@ -361,6 +408,7 @@ const FeedVideoPlayer = memo(function FeedVideoPlayer({
 
 export const FEED_REACTIONS = [
   { id: "heart", emoji: "❤️", label: "Love", color: "#FF3040" },
+  { id: "fist_bump", emoji: "👊", label: "Fist Bump", color: "#67C694" },
   { id: "fire", emoji: "🔥", label: "Fire", color: "#FF7A00" },
   { id: "strong", emoji: "💪", label: "Strong", color: "#9747FF" },
   { id: "clap", emoji: "👏", label: "Clap", color: "#FFD700" },
@@ -538,6 +586,8 @@ const CommunityPosts = ({
   const fetchRequestIdRef = useRef(0);
   const feedSearchQueryRef = useRef("");
   const isSearchMountedRef = useRef(false);
+  const flatListRef = useRef<FlatList>(null);
+  const activeCommentPostIndex = useRef<number | null>(null);
   const [visibleComments, setVisibleComments] = useState<
     Record<string, boolean>
   >({});
@@ -652,34 +702,106 @@ const CommunityPosts = ({
   const [heartPopPostId, setHeartPopPostId] = useState<string | null>(null);
   const heartScale = useRef(new Animated.Value(0)).current;
   const heartOpacity = useRef(new Animated.Value(0)).current;
+  const heartTranslateY = useRef(new Animated.Value(0)).current;
+  const miniHeartsAnim = useRef(new Animated.Value(0)).current;
   const lastTapMap = useRef<Record<string, number>>({});
   const mediaListRefs = useRef<Record<string, any>>({});
+
+  const [newPostCelebrationId, setNewPostCelebrationId] = useState<string | null>(null);
+  const prevFirstPostIdRef = useRef<string | null>(null);
+  const newPostHighlightAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (posts.length > 0) {
+      const currentFirstId = posts[0]?._id;
+      if (
+        prevFirstPostIdRef.current &&
+        currentFirstId &&
+        currentFirstId !== prevFirstPostIdRef.current &&
+        posts[0]?.createdBy?._id === currentUserId
+      ) {
+        setNewPostCelebrationId(currentFirstId);
+        newPostHighlightAnim.setValue(0);
+        Animated.sequence([
+          Animated.spring(newPostHighlightAnim, {
+            toValue: 1,
+            friction: 4,
+            tension: 80,
+            useNativeDriver: true,
+          }),
+          Animated.delay(4000),
+          Animated.timing(newPostHighlightAnim, {
+            toValue: 0,
+            duration: 800,
+            useNativeDriver: true,
+          }),
+        ]).start(() => {
+          setNewPostCelebrationId(null);
+        });
+      }
+      prevFirstPostIdRef.current = currentFirstId;
+    }
+  }, [posts, currentUserId, newPostHighlightAnim]);
 
   const triggerHeartPop = useCallback((postId: string) => {
     try {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    } catch {
-      // Haptics optional on unsupported devices
-    }
+    } catch {}
+
     setHeartPopPostId(postId);
-    heartScale.setValue(0.3);
+    heartScale.setValue(0);
     heartOpacity.setValue(1);
+    heartTranslateY.setValue(0);
+    miniHeartsAnim.setValue(0);
+
     Animated.parallel([
-      Animated.spring(heartScale, {
-        toValue: 1.25,
-        friction: 3,
+      // Center heart pop scale (0 -> 1.25 -> 1.0)
+      Animated.sequence([
+        Animated.spring(heartScale, {
+          toValue: 1.25,
+          friction: 3,
+          tension: 100,
+          useNativeDriver: true,
+        }),
+        Animated.spring(heartScale, {
+          toValue: 1.0,
+          friction: 4,
+          tension: 80,
+          useNativeDriver: true,
+        }),
+      ]),
+      // Float upward 24px
+      Animated.timing(heartTranslateY, {
+        toValue: -24,
+        duration: 750,
+        easing: Easing.out(Easing.quad),
         useNativeDriver: true,
       }),
+      // Center heart fade
       Animated.timing(heartOpacity, {
         toValue: 0,
-        duration: 700,
-        delay: 250,
+        duration: 300,
+        delay: 450,
         useNativeDriver: true,
       }),
+      // Mini hearts burst outwards and fade
+      Animated.sequence([
+        Animated.timing(miniHeartsAnim, {
+          toValue: 1,
+          duration: 500,
+          easing: Easing.out(Easing.back(1.8)),
+          useNativeDriver: true,
+        }),
+        Animated.timing(miniHeartsAnim, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+      ]),
     ]).start(() => {
       setHeartPopPostId(null);
     });
-  }, [heartOpacity, heartScale]);
+  }, [heartOpacity, heartScale, heartTranslateY, miniHeartsAnim]);
 
   const handleToggleLikeRef = useRef<(post: Post) => void>(() => {});
 
@@ -1191,12 +1313,43 @@ const CommunityPosts = ({
     setSelectedMedia({ url, type });
     setModalVisible(true);
   };
-  const toggleCommentSection = async (postId: string) => {
+  const scrollToPostComment = useCallback((idx: number) => {
+    if (idx < 0) return;
+    const triggerScroll = () => {
+      try {
+        flatListRef.current?.scrollToIndex({
+          index: idx,
+          viewPosition: 0.92,
+          animated: true,
+        });
+      } catch {
+        // FlatList layout may still be measuring
+      }
+    };
+    setTimeout(triggerScroll, 120);
+    setTimeout(triggerScroll, 320);
+  }, []);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const sub = Keyboard.addListener(showEvent, () => {
+      if (activeCommentPostIndex.current !== null) {
+        scrollToPostComment(activeCommentPostIndex.current);
+      }
+    });
+    return () => sub.remove();
+  }, [scrollToPostComment]);
+
+  const toggleCommentSection = async (postId: string, index?: number) => {
     const isOpening = !visibleComments[postId];
     setVisibleComments((prev) => ({
       ...prev,
       [postId]: isOpening,
     }));
+    if (isOpening && typeof index === "number") {
+      activeCommentPostIndex.current = index;
+      scrollToPostComment(index);
+    }
     if (isOpening && !commentsMap[postId]) {
       await fetchComments(postId, 1, false);
     }
@@ -1713,11 +1866,57 @@ const CommunityPosts = ({
                 styles.heartPopOverlay,
                 {
                   opacity: heartOpacity,
-                  transform: [{ scale: heartScale }],
+                  transform: [
+                    { scale: heartScale },
+                    { translateY: heartTranslateY },
+                  ],
                 },
               ]}
             >
-              <Ionicons name="heart" size={100} color="#FF3040" />
+              {/* Mini hearts burst */}
+              {MINI_HEARTS.map((mh, idx) => (
+                <Animated.View
+                  key={idx}
+                  style={{
+                    position: "absolute",
+                    opacity: miniHeartsAnim,
+                    transform: [
+                      {
+                        translateX: miniHeartsAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0, mh.dx],
+                        }),
+                      },
+                      {
+                        translateY: miniHeartsAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0, mh.dy],
+                        }),
+                      },
+                      {
+                        scale: miniHeartsAnim.interpolate({
+                          inputRange: [0, 0.6, 1],
+                          outputRange: [0.2, 1.2, 0.9],
+                        }),
+                      },
+                    ],
+                  }}
+                >
+                  <Ionicons name="heart" size={mh.size} color={mh.color} />
+                </Animated.View>
+              ))}
+
+              <View
+                style={{
+                  shadowColor: "#FF3040",
+                  shadowOffset: { width: 0, height: 4 },
+                  shadowOpacity: 0.5,
+                  shadowRadius: 14,
+                  elevation: 8,
+                }}
+              >
+                <Ionicons name="heart" size={96} color="#FF3040" />
+              </View>
             </Animated.View>
           ) : null}
         </View>
@@ -1838,11 +2037,57 @@ const CommunityPosts = ({
               styles.heartPopOverlay,
               {
                 opacity: heartOpacity,
-                transform: [{ scale: heartScale }],
+                transform: [
+                  { scale: heartScale },
+                  { translateY: heartTranslateY },
+                ],
               },
             ]}
           >
-            <Ionicons name="heart" size={100} color="#FF3040" />
+            {/* Mini hearts burst */}
+            {MINI_HEARTS.map((mh, idx) => (
+              <Animated.View
+                key={idx}
+                style={{
+                  position: "absolute",
+                  opacity: miniHeartsAnim,
+                  transform: [
+                    {
+                      translateX: miniHeartsAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0, mh.dx],
+                      }),
+                    },
+                    {
+                      translateY: miniHeartsAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0, mh.dy],
+                      }),
+                    },
+                    {
+                      scale: miniHeartsAnim.interpolate({
+                        inputRange: [0, 0.6, 1],
+                        outputRange: [0.2, 1.2, 0.9],
+                      }),
+                    },
+                  ],
+                }}
+              >
+                <Ionicons name="heart" size={mh.size} color={mh.color} />
+              </Animated.View>
+            ))}
+
+            <View
+              style={{
+                shadowColor: "#FF3040",
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: 0.5,
+                shadowRadius: 14,
+                elevation: 8,
+              }}
+            >
+              <Ionicons name="heart" size={96} color="#FF3040" />
+            </View>
           </Animated.View>
         ) : null}
         {media.length > 1 && (
@@ -1897,11 +2142,52 @@ const CommunityPosts = ({
     );
   };
 
-  const renderPost = ({ item }: { item: any }) => {
+  const renderPost = ({ item, index }: { item: any; index: number }) => {
     const isOwnPost = !!currentUserId && item.createdBy?._id === currentUserId;
 
     return (
     <View style={styles.card}>
+      {/* New Post Live Celebration Banner */}
+      {item._id === newPostCelebrationId && (
+        <Animated.View
+          style={{
+            opacity: newPostHighlightAnim,
+            transform: [
+              {
+                scale: newPostHighlightAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.9, 1],
+                }),
+              },
+            ],
+            backgroundColor: isDark ? "rgba(103,198,148,0.2)" : "rgba(103,198,148,0.15)",
+            borderColor: "#67C694",
+            borderWidth: 1,
+            borderRadius: 12,
+            marginHorizontal: 12,
+            marginTop: 10,
+            paddingVertical: 8,
+            paddingHorizontal: 14,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+          }}
+        >
+          <Ionicons name="checkmark-circle" size={18} color="#67C694" />
+          <Text
+            style={{
+              color: isDark ? "#A7F3D0" : "#1B5E20",
+              fontSize: 13,
+              fontWeight: "700",
+              fontFamily: theme.fonts.bold,
+            }}
+          >
+            🎉 Your post is live in feed!
+          </Text>
+        </Animated.View>
+      )}
+
       {/* Header - Instagram style */}
       <View style={styles.header}>
         <TouchableOpacity
@@ -2039,8 +2325,47 @@ const CommunityPosts = ({
               />
             )}
           </TouchableOpacity>
+
+          {/* Quick Workout Partner Fist Bump 👊 Button */}
+          <TouchableOpacity
+            onPress={() => {
+              try {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+                setTimeout(() => {
+                  try {
+                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  } catch {}
+                }, 75);
+              } catch {}
+              void handleSelectReaction(item, "fist_bump");
+            }}
+            style={[
+              styles.fistBumpActionBtn,
+              item.userReaction === "fist_bump" && styles.fistBumpActionBtnActive,
+            ]}
+            accessibilityLabel="Send fist bump to workout partner"
+          >
+            <Text style={styles.fistBumpEmoji}>👊</Text>
+            {Number(item.reactionCounts?.fist_bump || 0) > 0 && (
+              <Text
+                style={[
+                  styles.fistBumpCountText,
+                  {
+                    color:
+                      item.userReaction === "fist_bump"
+                        ? "#67C694"
+                        : isDark
+                        ? theme.colors.textWhite
+                        : theme.colors.textSecondary,
+                  },
+                ]}
+              >
+                {item.reactionCounts?.fist_bump}
+              </Text>
+            )}
+          </TouchableOpacity>
           <TouchableOpacity 
-            onPress={() => toggleCommentSection(item._id)}
+            onPress={() => toggleCommentSection(item._id, index)}
             style={styles.actionButton}
             disabled={item.commentsEnabled === false}
           >
@@ -2069,7 +2394,7 @@ const CommunityPosts = ({
       {/* View Comments */}
       {item.commentCount > 0 && (
         <TouchableOpacity 
-          onPress={() => toggleCommentSection(item._id)}
+          onPress={() => toggleCommentSection(item._id, index)}
           style={styles.viewCommentsButton}
         >
           <Text style={styles.viewCommentsText}>
@@ -2140,6 +2465,15 @@ const CommunityPosts = ({
               onChangeText={(text) =>
                 setNewComments((prev) => ({ ...prev, [item._id]: text }))
               }
+              onFocus={() => {
+                activeCommentPostIndex.current = index;
+                scrollToPostComment(index);
+              }}
+              onBlur={() => {
+                if (activeCommentPostIndex.current === index) {
+                  activeCommentPostIndex.current = null;
+                }
+              }}
               placeholder="Add a comment..."
               placeholderTextColor="#999"
               style={styles.commentInput}
@@ -2384,18 +2718,36 @@ const CommunityPosts = ({
   }, [posts, feedFilter, normalizedSearchQuery]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.colors.background }}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
+    >
       {isLoading && posts.length === 0 ? (
         <View style={styles.centerContent}>
           <ActivityIndicator size="large" color="#007BFF" />
         </View>
       ) : (
           <FlatList
+            ref={flatListRef}
             data={filteredPosts}
             keyExtractor={(item) => item._id}
             renderItem={renderPost}
             onEndReached={handleEndReached}
             onEndReachedThreshold={0.6}
+            automaticallyAdjustKeyboardInsets={true}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            onScrollToIndexFailed={(info) => {
+              setTimeout(() => {
+                try {
+                  flatListRef.current?.scrollToOffset({
+                    offset: Math.max(0, info.averageItemLength * info.index),
+                    animated: true,
+                  });
+                } catch {}
+              }, 100);
+            }}
             refreshControl={
               <RefreshControl
                 refreshing={isRefreshing}
@@ -2920,7 +3272,7 @@ const CommunityPosts = ({
           </View>
         </View>
       </Modal>
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 
@@ -3550,6 +3902,34 @@ const getStyles = (theme: any, isDark: boolean) => StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(255, 255, 255, 0.3)",
   },
+  videoScrubberContainer: {
+    flex: 1,
+    marginHorizontal: 8,
+    backgroundColor: "rgba(0, 0, 0, 0.6)",
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    justifyContent: "center",
+  },
+  videoProgressBarTrack: {
+    height: 6,
+    backgroundColor: "rgba(255, 255, 255, 0.3)",
+    borderRadius: 3,
+    overflow: "hidden",
+    justifyContent: "center",
+  },
+  videoProgressBarFill: {
+    height: "100%",
+    backgroundColor: "#FF7A00",
+    borderRadius: 3,
+  },
+  videoTimeText: {
+    color: "#FFFFFF",
+    fontSize: 10,
+    fontWeight: "600",
+    marginTop: 2,
+    textAlign: "right",
+  },
   videoBufferingOverlay: {
     position: "absolute",
     top: 0,
@@ -3627,6 +4007,28 @@ const getStyles = (theme: any, isDark: boolean) => StyleSheet.create({
   actionButton: {
     padding: 4,
   },
+  fistBumpActionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 14,
+    backgroundColor: "rgba(103, 198, 148, 0.08)",
+    borderWidth: 1,
+    borderColor: "transparent",
+  },
+  fistBumpActionBtnActive: {
+    backgroundColor: "rgba(103, 198, 148, 0.22)",
+    borderColor: "rgba(103, 198, 148, 0.5)",
+  },
+  fistBumpEmoji: {
+    fontSize: 20,
+  },
+  fistBumpCountText: {
+    fontSize: 12,
+    fontWeight: "700",
+    marginLeft: 4,
+  },
   likesText: {
     fontWeight: "600",
     fontSize: theme.fontSizes.regularSmall,
@@ -3688,15 +4090,16 @@ const getStyles = (theme: any, isDark: boolean) => StyleSheet.create({
     alignItems: "center",
     marginTop: 8,
     paddingTop: 8,
+    paddingBottom: 4,
     borderTopWidth: 1,
-    borderTopColor: "#F0F0F0",
+    borderTopColor: theme.colors.border || "#F0F0F0",
   },
   commentInput: {
     flex: 1,
     fontSize: theme.fontSizes.regularSmall,
     color: theme.colors.text,
     fontFamily: theme.fonts.regular,
-    paddingVertical: 4,
+    paddingVertical: 6,
     marginRight: 8,
   },
   toggleButton: {

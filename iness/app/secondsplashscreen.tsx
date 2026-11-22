@@ -8,7 +8,7 @@ import { trackService } from "@/src/services/track.service";
 import { store } from "@/store";
 import { updateTrackingField } from "@/Slices/trackSlice";
 import { userService } from "@/src/services/user.service";
-import { router } from "expo-router";
+import { safeRouter } from "@/src/utils/safeRouter";
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
@@ -18,38 +18,43 @@ LogBox.ignoreLogs(["useInsertionEffect must not schedule updates."]);
 const AnimatedLetter = ({ 
   letter, 
   color, 
-  fontSize 
+  fontSize,
+  delay = 0,
 }: { 
   letter: string; 
   color: string; 
   fontSize: number;
+  delay?: number;
 }) => {
   const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(20)).current;
-  const scale = useRef(new Animated.Value(0.5)).current;
+  const translateY = useRef(new Animated.Value(16)).current;
+  const scale = useRef(new Animated.Value(0.6)).current;
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 400,
-        useNativeDriver: true,
-        easing: Easing.out(Easing.cubic),
-      }),
-      Animated.spring(translateY, {
-        toValue: 0,
-        tension: 100,
-        friction: 8,
-        useNativeDriver: true,
-      }),
-      Animated.spring(scale, {
-        toValue: 1,
-        tension: 100,
-        friction: 8,
-        useNativeDriver: true,
-      }),
+    Animated.sequence([
+      Animated.delay(delay),
+      Animated.parallel([
+        Animated.timing(opacity, {
+          toValue: 1,
+          duration: 350,
+          useNativeDriver: true,
+          easing: Easing.out(Easing.cubic),
+        }),
+        Animated.spring(translateY, {
+          toValue: 0,
+          tension: 100,
+          friction: 8,
+          useNativeDriver: true,
+        }),
+        Animated.spring(scale, {
+          toValue: 1,
+          tension: 100,
+          friction: 8,
+          useNativeDriver: true,
+        }),
+      ]),
     ]).start();
-  }, []);
+  }, [delay]);
 
   return (
     <Animated.Text
@@ -151,13 +156,12 @@ const SecondSplashScreen = () => {
   const [bgGradientOpacity] = useState(() => new Animated.Value(0));
 
   const [showLetters, setShowLetters] = useState(false);
-  const [letterArray, setLetterArray] = useState<string[]>([]);
   const [showCircle, setShowCircle] = useState(true);
   const [showParticles, setShowParticles] = useState(false);
   
   const CIRCLE_RADIUS = 70;
   const CIRCLE_LENGTH = 2 * Math.PI * CIRCLE_RADIUS;
-  const LETTER_DELAY = 70;
+  const LETTER_DELAY = 75;
   const FULL_TEXT = "INESS";
 
   // Check if health sync is in progress and wait for it to complete in the background
@@ -276,13 +280,13 @@ const SecondSplashScreen = () => {
       Animated.parallel([
         Animated.timing(progress, {
           toValue: 1,
-          duration: 900,
+          duration: 450,
           useNativeDriver: true,
           easing: Easing.out(Easing.cubic),
         }),
         Animated.timing(glowOpacity, {
           toValue: 0.8,
-          duration: 750,
+          duration: 400,
           useNativeDriver: true,
         }),
       ]).start(() => {
@@ -290,7 +294,7 @@ const SecondSplashScreen = () => {
         // Fade out glow and circle
         Animated.timing(glowOpacity, {
           toValue: 0,
-          duration: 200,
+          duration: 120,
           useNativeDriver: true,
         }).start();
         
@@ -300,53 +304,51 @@ const SecondSplashScreen = () => {
         Animated.parallel([
           Animated.spring(logoOpacity, {
             toValue: 1,
-            tension: 70,
-            friction: 7,
+            tension: 90,
+            friction: 7.5,
             useNativeDriver: true,
           }),
           Animated.spring(logoScale, {
             toValue: 1,
-            tension: 70,
-            friction: 7,
+            tension: 90,
+            friction: 7.5,
             useNativeDriver: true,
           }),
         ]).start(() => {
           if (!isMounted) return;
-          // Show letters one by one after logo appears
+          // Show letters immediately after logo appears with native stagger delay
           scheduleTimeout(() => {
             setShowLetters(true);
-            
-            // Animate letters with stagger
-            FULL_TEXT.split("").forEach((letter, index) => {
-              scheduleTimeout(() => {
-                setLetterArray(prev => [...prev, letter]);
-              }, index * LETTER_DELAY);
-            });
 
-            // Navigate after all animations
-            const totalAnimationTime = FULL_TEXT.length * LETTER_DELAY + 250;
+            // Snappy hold after letters animate (~550ms)
+            const totalAnimationTime = 550;
             scheduleTimeout(async () => {
               if (!isMounted) return;
-              const hasSession =
-                await asyncStorageUtils.hasAuthenticatedUserSession();
-              const userResponse =
-                await asyncStorageUtils.checkIfKeyExistsInAsyncStorage("user");
+              try {
+                const hasSession =
+                  await asyncStorageUtils.hasAuthenticatedUserSession();
+                const userResponse =
+                  await asyncStorageUtils.checkIfKeyExistsInAsyncStorage("user");
 
-              if (!isMounted) return;
+                if (!isMounted) return;
 
-              if (!hasSession || !userResponse.exists) {
-                router.replace("/");
-                return;
+                if (!hasSession || !userResponse?.exists) {
+                  safeRouter.replace("/");
+                  return;
+                }
+
+                if (userResponse.data?.onboarding === false) {
+                  safeRouter.replace("/Onboarding");
+                  return;
+                }
+
+                safeRouter.replace("/(tabs)/dashboard/tabs");
+              } catch (navErr) {
+                console.error("Navigation error from splash:", navErr);
+                safeRouter.replace("/(tabs)/dashboard/tabs");
               }
-
-              if (userResponse.exists && userResponse.data?.onboarding === false) {
-                router.replace("/Onboarding");
-                return;
-              }
-
-              router.replace("/(tabs)/dashboard/tabs");
             }, totalAnimationTime);
-          }, 150); // Snappy delay before letters start
+          }, 100);
         });
       });
     };
@@ -493,10 +495,11 @@ const SecondSplashScreen = () => {
         {/* Animated letters */}
         {showLetters && (
           <View style={styles.lettersContainer}>
-            {letterArray.map((letter, index) => (
+            {FULL_TEXT.split("").map((letter, index) => (
               <AnimatedLetter
                 key={index}
                 letter={letter}
+                delay={index * LETTER_DELAY}
                 color={themedColors.secondPrimary}
                 fontSize={theme.fontSizes.xl}
               />

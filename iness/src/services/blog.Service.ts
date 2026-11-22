@@ -9,12 +9,12 @@ export const blogService = {
   fetchIndividualBlog,
 };
 
-//// Funciton for updating the user in using backend then storing in AsyncStorage----/
-async function getBlogOverallData(): Promise<ApiResponseInterface> {
+//// Funciton for fetching overall blog data ----/
+async function getBlogOverallData(limit: number = 8): Promise<ApiResponseInterface> {
   try {
-    return fetchWrapper.get(`${baseUrl}/get-blogs-overalldata`);
+    return fetchWrapper.get(`${baseUrl}/get-blogs-overalldata?limit=${limit}`);
   } catch (error: any) {
-    throw new Error("Error updating user: " + error.message);
+    throw new Error("Error fetching blogs: " + error.message);
   }
 }
 

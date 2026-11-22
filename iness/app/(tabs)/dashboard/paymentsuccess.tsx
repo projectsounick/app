@@ -5,11 +5,14 @@ import {
   Animated,
   TouchableOpacity,
   ImageBackground,
+  Dimensions,
+  Easing,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { ActivityIndicator } from "react-native-paper";
 import { MaterialCommunityIcons, Ionicons } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
 
 import SmallHeader from "@/src/modules/SmallHeader";
 import BackHeader from "@/src/modules/BackHeader";
@@ -22,16 +25,37 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clearCart } from "@/Slices/cartSlice";
 import theme from "@/src/Theme/globalTheme";
 
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
+const CONFETTI_COLORS = ["#FFD700", "#67C694", "#FFA000", "#A7F3D0", "#FFFFFF", "#2ED573"];
+
 const PaymentSuccessScreen = () => {
   const router = useRouter();
 
   const slideUpAnim = useRef(new Animated.Value(50)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
+  const stampScaleAnim = useRef(new Animated.Value(0.2)).current;
+  const receiptSlideAnim = useRef(new Animated.Value(60)).current;
+  const receiptOpacityAnim = useRef(new Animated.Value(0)).current;
+  const [showConfetti, setShowConfetti] = useState(false);
+
+  const confettiPieces = useRef(
+    Array.from({ length: 28 }).map(() => ({
+      x: Math.random() * SCREEN_WIDTH,
+      rotate: new Animated.Value(Math.random() * 360),
+      fall: new Animated.Value(-Math.random() * 80 - 20),
+      color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
+      size: Math.random() * 8 + 6,
+      widthRatio: Math.random() > 0.45 ? 1 : 2.4, // square pieces + ribbon banners
+      delay: Math.random() * 800,
+    }))
+  ).current;
+
   const [orderId, setOrderId] = useState<string | null>(null);
   const [reciptShow, setReciptShow] = useState(false);
   const [message, setMessage] = useState("");
   const [messageType, setMessageType] = useState<"success" | "error" | "warning" | "info">("info");
   const [loading, setLoading] = useState(false);
+
   useEffect(() => {
     fetchOrderStatus();
     Animated.parallel([
@@ -47,6 +71,71 @@ const PaymentSuccessScreen = () => {
       }),
     ]).start();
   }, []);
+
+  useEffect(() => {
+    if (messageType === "success") {
+      setShowConfetti(true);
+      try {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } catch {}
+
+      // 1. Stamp Pop Animation (0.2 -> 1.15 -> 1.0)
+      stampScaleAnim.setValue(0.2);
+      Animated.spring(stampScaleAnim, {
+        toValue: 1,
+        friction: 3.5,
+        tension: 70,
+        useNativeDriver: true,
+      }).start();
+
+      // 2. Receipt Bouncy Slide-in
+      receiptSlideAnim.setValue(60);
+      receiptOpacityAnim.setValue(0);
+      Animated.sequence([
+        Animated.delay(220),
+        Animated.parallel([
+          Animated.spring(receiptSlideAnim, {
+            toValue: 0,
+            friction: 5,
+            tension: 65,
+            useNativeDriver: true,
+          }),
+          Animated.timing(receiptOpacityAnim, {
+            toValue: 1,
+            duration: 400,
+            useNativeDriver: true,
+          }),
+        ]),
+      ]).start();
+
+      // 3. Golden Ribbon & Emerald Confetti cascade
+      confettiPieces.forEach((piece) => {
+        piece.fall.setValue(-40);
+        piece.rotate.setValue(0);
+        Animated.parallel([
+          Animated.timing(piece.fall, {
+            toValue: SCREEN_HEIGHT + 80,
+            duration: 3300 + Math.random() * 1200,
+            delay: piece.delay,
+            easing: Easing.linear,
+            useNativeDriver: true,
+          }),
+          Animated.timing(piece.rotate, {
+            toValue: 360 * (1 + Math.random() * 2),
+            duration: 2600 + Math.random() * 1000,
+            delay: piece.delay,
+            easing: Easing.linear,
+            useNativeDriver: true,
+          }),
+        ]).start();
+      });
+
+      const timer = setTimeout(() => {
+        setShowConfetti(false);
+      }, 4200);
+      return () => clearTimeout(timer);
+    }
+  }, [messageType, confettiPieces, stampScaleAnim, receiptSlideAnim, receiptOpacityAnim]);
   const dispatch = useDispatch();
 
   const wait = (milliseconds: number) =>
@@ -156,6 +245,33 @@ const PaymentSuccessScreen = () => {
         <SmallHeader title="Payment" />
         <BackHeader />
 
+        {/* Golden Ribbon & Emerald Confetti */}
+        {showConfetti &&
+          confettiPieces.map((piece, i) => (
+            <Animated.View
+              key={i}
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                zIndex: 999,
+                width: piece.size * piece.widthRatio,
+                height: piece.size,
+                backgroundColor: piece.color,
+                borderRadius: piece.widthRatio > 1 ? 2 : 4,
+                transform: [
+                  { translateX: piece.x },
+                  { translateY: piece.fall },
+                  {
+                    rotate: piece.rotate.interpolate({
+                      inputRange: [0, 360],
+                      outputRange: ["0deg", "360deg"],
+                    }),
+                  },
+                ],
+              }}
+            />
+          ))}
+
         {loading ? (
           <View
             style={{
@@ -199,37 +315,48 @@ const PaymentSuccessScreen = () => {
                   elevation: 3,
                 }}
               >
-                <View
+                <Animated.View
                   style={{
-                    width: 48,
-                    height: 48,
-                    borderRadius: 24,
-                    backgroundColor: messageType === "success" 
-                      ? "#67C694" 
-                      : messageType === "error" 
-                      ? "#EF5350" 
-                      : messageType === "warning"
-                      ? "#FF9800"
-                      : "#42A5F5",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    marginRight: 16,
+                    transform: [{ scale: messageType === "success" ? stampScaleAnim : 1 }],
                   }}
                 >
-                  <MaterialCommunityIcons
-                    name={
-                      messageType === "success"
-                        ? "check-circle"
-                        : messageType === "error"
-                        ? "alert-circle"
+                  <View
+                    style={{
+                      width: 52,
+                      height: 52,
+                      borderRadius: 26,
+                      backgroundColor: messageType === "success" 
+                        ? "#67C694" 
+                        : messageType === "error" 
+                        ? "#EF5350" 
                         : messageType === "warning"
-                        ? "alert"
-                        : "information"
-                    }
-                    size={28}
-                    color="#FFFFFF"
-                  />
-                </View>
+                        ? "#FF9800"
+                        : "#42A5F5",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      marginRight: 16,
+                      shadowColor: messageType === "success" ? "#67C694" : "#000",
+                      shadowOffset: { width: 0, height: 3 },
+                      shadowOpacity: 0.3,
+                      shadowRadius: 6,
+                      elevation: 4,
+                    }}
+                  >
+                    <MaterialCommunityIcons
+                      name={
+                        messageType === "success"
+                          ? "check-circle"
+                          : messageType === "error"
+                          ? "alert-circle"
+                          : messageType === "warning"
+                          ? "alert"
+                          : "information"
+                      }
+                      size={32}
+                      color="#FFFFFF"
+                    />
+                  </View>
+                </Animated.View>
                 <View style={{ flex: 1 }}>
                   <Text
                     style={{
@@ -299,26 +426,33 @@ const PaymentSuccessScreen = () => {
 
             {/* Receipt Download Card */}
             {reciptShow ? (
-              <TouchableOpacity
-                onPress={() => router.replace("/(tabs)/dashboard/purchases")}
-                activeOpacity={0.8}
+              <Animated.View
                 style={{
                   width: "100%",
-                  borderRadius: 22,
-                  backgroundColor: theme.colors.background,
-                  paddingVertical: 18,
-                  paddingHorizontal: 18,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  borderWidth: 1,
-                  borderColor: theme.colors.border,
-                  elevation: 4,
-                  shadowColor: "#000",
-                  shadowOffset: { width: 0, height: 2 },
-                  shadowOpacity: 0.08,
-                  shadowRadius: 6,
+                  opacity: receiptOpacityAnim,
+                  transform: [{ translateY: receiptSlideAnim }],
                 }}
               >
+                <TouchableOpacity
+                  onPress={() => router.replace("/(tabs)/dashboard/purchases")}
+                  activeOpacity={0.8}
+                  style={{
+                    width: "100%",
+                    borderRadius: 22,
+                    backgroundColor: theme.colors.background,
+                    paddingVertical: 18,
+                    paddingHorizontal: 18,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    borderWidth: 1,
+                    borderColor: theme.colors.border,
+                    elevation: 4,
+                    shadowColor: "#000",
+                    shadowOffset: { width: 0, height: 2 },
+                    shadowOpacity: 0.08,
+                    shadowRadius: 6,
+                  }}
+                >
                 <View
                   style={{
                     width: 52,
@@ -353,6 +487,7 @@ const PaymentSuccessScreen = () => {
                   color={theme.colors.textSecondary}
                 />
               </TouchableOpacity>
+            </Animated.View>
             ) : null}
           </View>
         )}

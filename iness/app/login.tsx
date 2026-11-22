@@ -259,10 +259,10 @@ const Login = () => {
         if (response.data.onboarding) {
           console.log("[handleGoogleSignIn] User has completed onboarding, redirecting to splash");
           // Go through splash screen for data sync
-          router.replace("/secondsplashscreen");
+          safeRouter.replace("/secondsplashscreen");
         } else {
           console.log("[handleGoogleSignIn] User needs onboarding, redirecting to Onboarding");
-          router.replace("/Onboarding");
+          safeRouter.replace("/Onboarding");
         }
       } else {
         console.error("[handleGoogleSignIn] Response failed:", response?.message);
@@ -312,9 +312,9 @@ const Login = () => {
         // Check if user needs onboarding
         if (response.data.onboarding) {
           // Go through splash screen for data sync
-          router.replace("/secondsplashscreen");
+          safeRouter.replace("/secondsplashscreen");
         } else {
-          router.replace("/Onboarding");
+          safeRouter.replace("/Onboarding");
         }
       } else {
         setSnackbarMessage(response?.message || "Apple sign-in failed");
@@ -597,13 +597,13 @@ const Login = () => {
       {/* Send OTP Button */}
       <View
         style={{
-          opacity: !isChecked || !emailValue.trim() ? 0.5 : 1,
+          opacity: !isChecked || !emailValue.trim() || loading ? 0.5 : 1,
         }}
       >
         <AnimatedSubmitButton
           loading={loading}
           onPress={() => {
-            if (isChecked && emailValue.trim()) {
+            if (isChecked && emailValue.trim() && !loading) {
               formikRef.current?.handleSubmit();
             }
           }}

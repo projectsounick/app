@@ -10,6 +10,8 @@ export const trackService = {
   syncHealthData,
   getHealthSyncStatus,
   disableHealthSync,
+  getHealthAiAnalysis,
+  getHealthAiQuota,
 };
 
 //// Funciton for updating the user in using backend then storing in AsyncStorage----/
@@ -71,4 +73,23 @@ async function getHealthSyncStatus(platform: "ios" | "android" = "ios"): Promise
 async function disableHealthSync(type: "steps" | "sleep", platform: "ios" | "android" = "ios"): Promise<ApiResponseInterface> {
   const url = `${baseUrl}/sync-health-data`;
   return await fetchWrapper.post(url, { action: "disable", type, platform });
+}
+
+/**
+ * Generate AI Health Analysis for steps or sleep (Max 2 per day per user)
+ */
+async function getHealthAiAnalysis(params: {
+  type: "steps" | "sleep";
+  month?: string;
+}): Promise<ApiResponseInterface> {
+  const url = `${baseUrl}/health-ai-analysis`;
+  return await fetchWrapper.post(url, { action: "analyze", ...params });
+}
+
+/**
+ * Get remaining daily AI Health Analysis quota for user
+ */
+async function getHealthAiQuota(): Promise<ApiResponseInterface> {
+  const url = `${baseUrl}/health-ai-analysis`;
+  return await fetchWrapper.post(url, { action: "get_quota" });
 }

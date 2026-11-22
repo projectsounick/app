@@ -293,6 +293,8 @@ function FloatingOptions() {
         horizontal
         showsHorizontalScrollIndicator={false}
         scrollEnabled={true}
+        nestedScrollEnabled={true}
+        directionalLockEnabled={true}
         contentContainerStyle={{ 
           paddingHorizontal: 16,
         }}

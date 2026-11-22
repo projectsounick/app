@@ -95,9 +95,10 @@ const HealthReportUploader = ({
         });
         if (response.success) {
           Alert.alert("Success", "Health report uploaded successfully!");
-          setModalVisible(false);
           user.healthReport = uploaded;
           await AsyncStorage.setItem("user", JSON.stringify(user));
+          await AsyncStorage.setItem("healthReportUploaded", "true");
+          setModalVisible(false);
         } else {
           throw new Error("Failed to update health report on server");
         }
@@ -108,8 +109,9 @@ const HealthReportUploader = ({
     }
   };
 
-  const handleClose = () => {
+  const handleClose = async () => {
     if (loading) return;
+    await AsyncStorage.setItem("healthReportDismissed", "true");
     setModalVisible(false);
   };
 

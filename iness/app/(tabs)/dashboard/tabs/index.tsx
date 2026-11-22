@@ -38,6 +38,7 @@ import SessionCarousel from "@/src/Components/Home/SessionCards";
 import TestimonialsCarousel from "@/src/Components/Home/TestimonialsCarousel";
 import EmailPromptCard from "@/src/Components/Home/EmailPromptCard";
 import FeatureBanner from "@/src/modules/FeatureBanner";
+import ProactiveBriefingCard from "@/src/Components/Home/ProactiveBriefingCard";
 
 import PodcastMediaCard from "@/src/Components/Home/PodcastSection";
 import { podCastService } from "@/src/services/podcast.service";
@@ -52,6 +53,7 @@ import LoginJsxWrapper from "@/src/Hoc/LoginJsxWrapper";
 
 import { fetchStreak } from "@/src/services/streaks.service";
 import WeightTrackerBottomSheet from "@/src/Modals/WeightTrackModal";
+import BrandedSocialShareModal, { ShareCardData } from "@/src/Modals/BrandedSocialShareModal";
 import eventBus from "@/event";
 import { usePendingNavigation } from "@/src/hooks/usePendingNavigation";
 import { useAppleHealthBackgroundSync } from "@/hooks/useAppleHealthBackgroundSync";
@@ -74,14 +76,31 @@ const YourComponent = () => {
   const podCasts = useSelector((state: RootState) => state.podcast.podcasts);
   // State for email prompt
   const [showEmailPrompt, setShowEmailPrompt] = useState(false);
+  const [shareModalVisible, setShareModalVisible] = useState(false);
+  const [shareCardData, setShareCardData] = useState<ShareCardData>({ type: "progress" });
+
+  useEffect(() => {
+    const onOpenShareModal = (data?: ShareCardData) => {
+      if (data) {
+        setShareCardData(data);
+      }
+      setShareModalVisible(true);
+    };
+    eventBus.on("openShareCardModal", onOpenShareModal);
+    return () => {
+      eventBus.off("openShareCardModal", onOpenShareModal);
+    };
+  }, []);
 
   // Fetch user data and modal flag from AsyncStorage
   useEffect(() => {
     const fetchUserData = async () => {
       try {
-        const [userStr, emailDismissed] = await Promise.all([
+        const [userStr, emailDismissed, healthReportDismissed, healthReportUploaded] = await Promise.all([
           AsyncStorage.getItem("user"),
-          AsyncStorage.getItem("emailPromptDismissed")
+          AsyncStorage.getItem("emailPromptDismissed"),
+          AsyncStorage.getItem("healthReportDismissed"),
+          AsyncStorage.getItem("healthReportUploaded"),
         ]);
 
         if (userStr) {
@@ -97,9 +116,8 @@ const YourComponent = () => {
             setShowEmailPrompt(true);
           }
 
-          if (user.healthReport == null) {
-            // null or undefined
-            setModalVisible(true); // show the modal
+          if (user.healthReport == null && !healthReportDismissed && !healthReportUploaded) {
+            setModalVisible(true); // show the modal only once if not uploaded or dismissed
           }
         }
       } catch {
@@ -114,20 +132,13 @@ const YourComponent = () => {
 
   const configs = useMemo(
     () => [
-      // High priority - critical for first paint
+      // High priority - critical for fast first paint (<150ms)
       {
         sliceKey: "track" as SliceKey,
         fetchFunction: trackService.getCurrentDayTrackData,
         priority: "high" as const,
         enableCache: true,
         cacheTTL: 2 * 60 * 1000,
-      },
-      {
-        sliceKey: "session" as SliceKey,
-        fetchFunction: sessionService.getSessions,
-        priority: "high" as const,
-        enableCache: true,
-        cacheTTL: 5 * 60 * 1000,
         staleWhileRevalidate: true,
       },
       {
@@ -136,18 +147,28 @@ const YourComponent = () => {
         priority: "high" as const,
         enableCache: true,
         cacheTTL: 2 * 60 * 1000,
+        staleWhileRevalidate: true,
       },
-      // Low priority - can load after initial render
+      // Low priority - loads progressively without blocking initial UI paint
+      {
+        sliceKey: "session" as SliceKey,
+        fetchFunction: () => sessionService.getSessions(undefined, undefined, 5),
+        priority: "low" as const,
+        enableCache: true,
+        cacheTTL: 5 * 60 * 1000,
+        staleWhileRevalidate: true,
+      },
       {
         sliceKey: "cart" as SliceKey,
-        fetchFunction: cartService.getCartItems,
+        fetchFunction: () => cartService.getCartItems(true),
         priority: "low" as const,
-        enableCache: false,
-        cacheTTL: 2 * 60 * 1000, // 2 minutes - cart changes frequently
+        enableCache: true,
+        cacheTTL: 2 * 60 * 1000, // 2 minutes - auto invalidates on cart mutation
+        staleWhileRevalidate: true,
       },
       {
         sliceKey: "blogs" as SliceKey,
-        fetchFunction: blogService.getBlogOverallData,
+        fetchFunction: () => blogService.getBlogOverallData(8),
         priority: "low" as const,
         enableCache: true,
         cacheTTL: 30 * 60 * 1000, // 30 minutes - blogs rarely change
@@ -183,10 +204,28 @@ const YourComponent = () => {
       dispatch(setCalendarSheetOpen(true));
     };
 
+    const handleOpenFeedback = async (eventData?: { sessionId?: string }) => {
+      try {
+        if (eventData?.sessionId) {
+          const res = await sessionService.getSessionDetails(eventData.sessionId);
+          if (res?.success && res.data) {
+            setCurrentSession(res.data);
+            setShowFeedbackModal(true);
+            return;
+          }
+        }
+        setShowFeedbackModal(true);
+      } catch {
+        setShowFeedbackModal(true);
+      }
+    };
+
     eventBus.on("open-session-calendar", handleOpenCalendar);
+    eventBus.on("open-session-feedback", handleOpenFeedback);
 
     return () => {
       eventBus.off("open-session-calendar", handleOpenCalendar);
+      eventBus.off("open-session-feedback", handleOpenFeedback);
     };
   }, [dispatch]);
 
@@ -236,6 +275,7 @@ const YourComponent = () => {
     }
 
     sections.push(
+      { key: "proactive-briefing", content: <ProactiveBriefingCard /> },
       { key: "feature-banner", content: <FeatureBanner /> },
       { key: "offers", content: <OffersCards /> },
       { key: "actions", content: <FloatingOptions /> },
@@ -317,12 +357,15 @@ const YourComponent = () => {
           keyExtractor={(item) => item.key}
           renderItem={renderSectionItem}
           initialNumToRender={4}
-          maxToRenderPerBatch={3}
+          maxToRenderPerBatch={4}
           windowSize={7}
-          removeClippedSubviews={Platform.OS === "android"}
+          removeClippedSubviews={false}
+          nestedScrollEnabled={true}
+          keyboardShouldPersistTaps="handled"
+          scrollEnabled={true}
           contentContainerStyle={{
             paddingTop: 10,
-            paddingBottom: 80 + Math.max(insets.bottom, 8),
+            paddingBottom: 90 + Math.max(insets.bottom, 12),
             paddingHorizontal: 8,
           }}
           showsVerticalScrollIndicator={false}
@@ -376,6 +419,12 @@ const YourComponent = () => {
           onClose={() => setWeightTrackModalShow(!weightTrackModalShow)}
         />
       ) : null}
+
+      <BrandedSocialShareModal
+        visible={shareModalVisible}
+        onClose={() => setShareModalVisible(false)}
+        data={shareCardData}
+      />
       </SafeAreaView>
     </DashboardActivityProvider>
   );

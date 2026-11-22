@@ -1,4 +1,5 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
+import MilestoneBadgesModal from "./MilestoneBadgesModal";
 import {
   View,
   Text,
@@ -31,6 +32,7 @@ export default function StreaksBottomSheet({
   const totalStreak = useSelector(
     (state: RootState) => state.streak.totalStreak
   );
+  const [badgesVisible, setBadgesVisible] = useState(false);
 
   // Transform streak dates for Calendar (circle marking)
   const markedDates: {
@@ -158,6 +160,37 @@ export default function StreaksBottomSheet({
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
+          {/* Milestone Badges Button */}
+          <TouchableOpacity
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              backgroundColor: "rgba(255, 213, 79, 0.15)",
+              borderWidth: 1,
+              borderColor: "rgba(255, 213, 79, 0.35)",
+              paddingVertical: 12,
+              paddingHorizontal: 16,
+              borderRadius: 14,
+              marginBottom: 16,
+            }}
+            onPress={() => setBadgesVisible(true)}
+            activeOpacity={0.8}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <Ionicons name="trophy" size={20} color="#FFD54F" />
+              <View>
+                <Text style={{ color: theme.colors.text, fontWeight: "700", fontSize: 14 }}>
+                  Milestone Badges
+                </Text>
+                <Text style={{ color: theme.colors.textSecondary, fontSize: 11 }}>
+                  Unlock trophies & share achievements
+                </Text>
+              </View>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={theme.colors.textSecondary} />
+          </TouchableOpacity>
+
           <View style={styles.calendarContainer}>
             <Calendar
               theme={{
@@ -184,6 +217,11 @@ export default function StreaksBottomSheet({
             />
           </View>
         </ScrollView>
+
+        <MilestoneBadgesModal
+          visible={badgesVisible}
+          onClose={() => setBadgesVisible(false)}
+        />
       </View>
     </View>
   );

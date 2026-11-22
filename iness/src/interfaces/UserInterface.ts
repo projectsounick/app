@@ -25,6 +25,13 @@ interface UserData {
   assignedCoupons: string[];
   _id: string;
   healthReport?: string;
+  address?: string;
+  deliveryAddress?: {
+    fullAddress: string;
+    city: string;
+    state: string;
+    pincode: string;
+  };
   preferences?: {
     date: string;
     slot: string;
@@ -42,6 +49,7 @@ interface UserData {
   androidVersionModalClicked?: string;
   darkMode?: boolean;
   darkModeModalShown?: boolean;
+  dismissedPromoVideoNumber?: number;
 }
 
 export type { UserData };

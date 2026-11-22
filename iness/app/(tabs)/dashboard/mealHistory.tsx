@@ -11,14 +11,18 @@ import {
   Dimensions,
   Modal,
   ScrollView,
+  Platform,
 } from "react-native";
+import { Image as ExpoImage } from "expo-image";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Calendar } from "react-native-calendars";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
+import * as ImagePicker from "expo-image-picker";
 import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
 import { safeRouter } from "@/src/utils/safeRouter";
+import { useFocusEffect } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   mealLogService,
@@ -36,7 +40,13 @@ export default function MealHistoryScreen() {
   const { isDark } = useTheme();
   const insets = useSafeAreaInsets();
 
-  const getTodayStr = () => new Date().toISOString().split("T")[0];
+  const getTodayStr = () => {
+    const d = new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  };
 
   const [selectedDate, setSelectedDate] = useState<string>(getTodayStr());
   const [historyData, setHistoryData] = useState<
@@ -56,6 +66,49 @@ export default function MealHistoryScreen() {
   >({});
   const [loading, setLoading] = useState<boolean>(true);
   const [logModalVisible, setLogModalVisible] = useState<boolean>(false);
+  const [pendingMealImage, setPendingMealImage] = useState<{
+    uri: string;
+    base64: string | null;
+  } | null>(null);
+
+  const handleLaunchMealLogCamera = async () => {
+    try {
+      if (Platform.OS === "android") {
+        const { status } = await ImagePicker.requestCameraPermissionsAsync();
+        if (status !== "granted") {
+          Alert.alert(
+            "Camera permission required",
+            "Allow camera access to capture your meal plate or nutrition label."
+          );
+          setPendingMealImage(null);
+          setLogModalVisible(true);
+          return;
+        }
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.65,
+        base64: true,
+      });
+
+      if (!result.canceled && result.assets && result.assets[0]) {
+        const asset = result.assets[0];
+        setPendingMealImage({
+          uri: asset.uri,
+          base64: asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null,
+        });
+        setLogModalVisible(true);
+      } else {
+        setPendingMealImage(null);
+        setLogModalVisible(true);
+      }
+    } catch {
+      setPendingMealImage(null);
+      setLogModalVisible(true);
+    }
+  };
   const [selectedImageForViewer, setSelectedImageForViewer] = useState<{
     uri: string;
     title: string;
@@ -92,9 +145,10 @@ export default function MealHistoryScreen() {
   const fetchHistory = useCallback(async () => {
     try {
       setLoading(true);
+      const today = getTodayStr();
       const [res, trendsRes, streakRes] = await Promise.all([
         mealLogService.getMealHistory(),
-        mealLogService.getWeeklyNutritionTrends(),
+        mealLogService.getWeeklyNutritionTrends(today),
         mealLogService.getUserStreakData(),
       ]);
       if (res && res.success && res.history) {
@@ -112,6 +166,12 @@ export default function MealHistoryScreen() {
       setLoading(false);
     }
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchHistory();
+    }, [fetchHistory])
+  );
 
   useEffect(() => {
     fetchHistory();
@@ -313,6 +373,26 @@ export default function MealHistoryScreen() {
             </Text>
           </TouchableOpacity>
 
+          {/* 📸 Add Meal Camera Button */}
+          <TouchableOpacity
+            style={[
+              styles.calendarHeaderBtn,
+              {
+                backgroundColor: theme.colors.success || "#67C694",
+                borderColor: theme.colors.success || "#67C694",
+              },
+            ]}
+            onPress={handleLaunchMealLogCamera}
+            activeOpacity={0.8}
+            accessibilityLabel="Log meal with camera"
+          >
+            <Ionicons
+              name="camera"
+              size={18}
+              color="#FFFFFF"
+            />
+          </TouchableOpacity>
+
           {/* 📅 Calendar Button (Green theme shade) */}
           <TouchableOpacity
             style={[
@@ -351,60 +431,6 @@ export default function MealHistoryScreen() {
         }}
         ListHeaderComponent={
           <View style={styles.listHeader}>
-            {/* 🔥 HABITS, STREAKS & GAMIFICATION CARD */}
-            <TouchableOpacity
-              style={[
-                styles.streakGamificationCard,
-                {
-                  backgroundColor: theme.colors.backgroundCard || theme.colors.backgroundSecondary,
-                  borderColor: theme.colors.border,
-                },
-              ]}
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                setBadgesModalVisible(true);
-              }}
-              activeOpacity={0.88}
-            >
-              <LinearGradient
-                colors={
-                  isDark
-                    ? ["rgba(255,87,34,0.18)", "rgba(151,71,255,0.12)"]
-                    : ["rgba(255,87,34,0.1)", "rgba(151,71,255,0.06)"]
-                }
-                style={styles.streakGradientBg}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-              >
-                <View style={styles.streakCardLeft}>
-                  <View style={styles.streakFireCircle}>
-                    <Text style={{ fontSize: 22 }}>🔥</Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                      <Text style={[styles.streakNumberText, { color: theme.colors.text }]}>
-                        {currentStreak}-Day Streak
-                      </Text>
-                      {streakData?.streakMaintainedToday ? (
-                        <View style={styles.todayMaintainedPill}>
-                          <Ionicons name="checkmark-circle" size={11} color="#10B981" />
-                          <Text style={styles.todayMaintainedText}>Saved Today</Text>
-                        </View>
-                      ) : (
-                        <View style={styles.pendingStreakPill}>
-                          <Ionicons name="time-outline" size={11} color="#F59E0B" />
-                          <Text style={styles.pendingStreakText}>Log before 12AM</Text>
-                        </View>
-                      )}
-                    </View>
-                    <Text style={[styles.streakSubText, { color: theme.colors.textSecondary }]}>
-                      {unlockedBadgesCount}/{milestoneBadges.length} Milestones Unlocked • Tap for badges & reminders
-                    </Text>
-                  </View>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={theme.colors.textMuted} />
-              </LinearGradient>
-            </TouchableOpacity>
 
 
             {/* 📊 7-DAY MACRO & CALORIE TREND GRAPHS */}
@@ -463,7 +489,7 @@ export default function MealHistoryScreen() {
                               <Text
                                 style={[
                                   styles.barValueText,
-                                  { color: isSelected ? "#9747FF" : theme.colors.textMuted },
+                                  { color: isSelected ? (theme.colors.success || "#67C694") : theme.colors.textMuted },
                                 ]}
                               >
                                 {day.calories > 0
@@ -479,7 +505,7 @@ export default function MealHistoryScreen() {
                                     {
                                       height: `${barHeightPercent}%`,
                                       backgroundColor: isSelected
-                                        ? "#9747FF"
+                                        ? (theme.colors.success || "#67C694")
                                         : isOverAvg
                                         ? "#F59E0B"
                                         : day.calories > 0
@@ -494,7 +520,7 @@ export default function MealHistoryScreen() {
                               <View
                                 style={[
                                   styles.dayLabelPill,
-                                  isSelected && { backgroundColor: "#9747FF" },
+                                  isSelected && { backgroundColor: theme.colors.success || "#67C694" },
                                 ]}
                               >
                                 <Text
@@ -670,7 +696,7 @@ export default function MealHistoryScreen() {
                     <Text style={[styles.summaryDateText, { color: theme.colors.text }]}>
                       {selectedDate === getTodayStr()
                         ? "Today's Nutrition"
-                        : new Date(selectedDate).toLocaleDateString(undefined, {
+                        : new Date(selectedDate + "T12:00:00").toLocaleDateString(undefined, {
                             weekday: "short",
                             month: "short",
                             day: "numeric",
@@ -758,7 +784,13 @@ export default function MealHistoryScreen() {
                   activeOpacity={0.85}
                   accessibilityLabel="Tap to view full screen food photo"
                 >
-                  <Image source={{ uri: item.imageUrl }} style={styles.mealThumb} />
+                  <ExpoImage
+                    source={{ uri: item.imageUrl }}
+                    style={styles.mealThumb}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    transition={200}
+                  />
                   <View style={styles.thumbZoomBadge}>
                     <Ionicons name="expand" size={10} color="#FFF" />
                   </View>
@@ -884,11 +916,11 @@ export default function MealHistoryScreen() {
                 Snap a meal picture with Iness AI to analyze calories and macros.
               </Text>
               <TouchableOpacity
-                style={[styles.emptyActionBtn, { backgroundColor: "#9747FF" }]}
-                onPress={() => setLogModalVisible(true)}
+                style={[styles.emptyActionBtn, { backgroundColor: theme.colors.success || "#67C694" }]}
+                onPress={handleLaunchMealLogCamera}
               >
                 <Ionicons name="camera" size={16} color="#FFF" />
-                <Text style={styles.emptyActionBtnText}>Log a Meal</Text>
+                <Text style={styles.emptyActionBtnText}>Log a Meal with Camera</Text>
               </TouchableOpacity>
             </View>
           )
@@ -898,8 +930,14 @@ export default function MealHistoryScreen() {
       {/* Meal Log Modal */}
       <MealLogFlowModal
         visible={logModalVisible}
-        onClose={() => setLogModalVisible(false)}
+        onClose={() => {
+          setLogModalVisible(false);
+          setPendingMealImage(null);
+        }}
         onMealSaved={fetchHistory}
+        initialImageUri={pendingMealImage?.uri}
+        initialBase64={pendingMealImage?.base64 || undefined}
+        autoAnalyze={!!pendingMealImage}
       />
 
       {/* Full-Screen High-Res Photo Viewer Modal */}
@@ -945,10 +983,11 @@ export default function MealHistoryScreen() {
               showsVerticalScrollIndicator={false}
               bouncesZoom={true}
             >
-              <Image
+              <ExpoImage
                 source={{ uri: selectedImageForViewer.uri }}
                 style={styles.viewerImage}
-                resizeMode="contain"
+                contentFit="contain"
+                cachePolicy="memory-disk"
               />
             </ScrollView>
           )}
@@ -990,7 +1029,7 @@ export default function MealHistoryScreen() {
                 <Text style={[styles.calendarModalSub, { color: theme.colors.textSecondary }]}>
                   {selectedDate === getTodayStr()
                     ? "Currently viewing today"
-                    : `Viewing ${new Date(selectedDate).toLocaleDateString(undefined, {
+                    : `Viewing ${new Date(selectedDate + "T12:00:00").toLocaleDateString(undefined, {
                         weekday: "short",
                         month: "short",
                         day: "numeric",

@@ -1,5 +1,6 @@
 import { config } from "../shared/config";
 import { fetchWrapper } from "../helpers/fetchWrapper";
+import { apiCache, CacheTTL } from "@/utils/apiCache";
 
 const baseUrl = `${config.apiUrl}/api`;
 
@@ -138,6 +139,7 @@ export const mealLogService = {
   }): Promise<{
     success: boolean;
     data?: MealAnalysisResult;
+    imageUrl?: string;
     limitReached?: boolean;
     isLocked?: boolean;
     message?: string;
@@ -261,6 +263,9 @@ export const mealLogService = {
   }> => {
     try {
       const response = await fetchWrapper.post(`${baseUrl}/meal-log`, mealData);
+      if (response?.success) {
+        await apiCache.clear("meals");
+      }
       return response;
     } catch (error: any) {
       console.error("mealLogService.saveMeal error:", error);
@@ -272,10 +277,21 @@ export const mealLogService = {
   },
 
   // 3. Get Daily Meal Logs and Macro Progress
-  getDailyMeals: async (date?: string): Promise<DailyMealsResponse> => {
+  getDailyMeals: async (date?: string, bypassCache: boolean = false): Promise<DailyMealsResponse> => {
     try {
-      const query = date ? `?date=${encodeURIComponent(date)}` : "";
-      const response = await fetchWrapper.get(`${baseUrl}/meal-log${query}`);
+      const queryDate = date || new Date().toISOString().split("T")[0];
+      const query = `?date=${encodeURIComponent(queryDate)}`;
+      const cacheKey = `daily-meals:${queryDate}`;
+
+      if (bypassCache) {
+        await apiCache.clear(cacheKey);
+      }
+
+      const response = await apiCache.get(
+        cacheKey,
+        () => fetchWrapper.get(`${baseUrl}/meal-log${query}`),
+        { ttl: CacheTTL.FIVE_MINUTES, staleWhileRevalidate: true, key: "meals" }
+      );
       return response;
     } catch (error: any) {
       console.error("mealLogService.getDailyMeals error:", error);
@@ -336,6 +352,9 @@ export const mealLogService = {
   deleteMeal: async (mealId: string): Promise<{ success: boolean; message?: string }> => {
     try {
       const response = await fetchWrapper.delete(`${baseUrl}/meal-log?mealId=${mealId}`);
+      if (response?.success) {
+        await apiCache.clear("meals");
+      }
       return response;
     } catch (error: any) {
       console.error("mealLogService.deleteMeal error:", error);

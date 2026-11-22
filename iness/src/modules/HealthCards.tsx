@@ -8,6 +8,7 @@ import {
   StyleSheet,
   AccessibilityInfo,
   useWindowDimensions,
+  ActivityIndicator,
 } from "react-native";
 import { useFocusEffect } from "expo-router";
 import * as Progress from "react-native-progress";
@@ -30,6 +31,9 @@ import { useAndroidHealthSync } from "@/hooks/useAndroidHealthSync";
 import type { UseHealthSyncReturn } from "@/services/healthSync";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import HealthConnectSetupModal from "@/src/Modals/HealthConnectSetupModal";
+import eventBus from "@/event";
+import { dailyGoalsService, DailyGoals, DEFAULT_DAILY_GOALS } from "../services/dailyGoals.service";
+import { hydrationReminderService } from "../services/hydrationReminder.service";
 
 // ============================================
 // Android Health Connect Sync Modal Component
@@ -58,11 +62,39 @@ function HealthDashboardContent({
   const stepsCount = currentDayTrackData.steps?.steps ?? 0;
   const sleepDuration = currentDayTrackData.sleep?.sleepDuration ?? 0;
   const waterIntake = currentDayTrackData.water?.waterIntake ?? 0;
-  const stepsGoal = 10000;
   const dispatch = useDispatch();
-  const sleepGoal = 8;
 
-  const waterGoal = 10;
+  const [dailyGoals, setDailyGoals] = useState<DailyGoals>(DEFAULT_DAILY_GOALS);
+
+  useEffect(() => {
+    let isMounted = true;
+    dailyGoalsService.getDailyGoals().then((loaded) => {
+      if (isMounted) setDailyGoals(loaded);
+    });
+
+    const onGoalsUpdated = (updated: DailyGoals) => {
+      if (isMounted) setDailyGoals(updated);
+    };
+    eventBus.on("dailyGoalsUpdated", onGoalsUpdated);
+
+    const onOpenTrackerModal = (type: "sleep" | "steps" | "water") => {
+      if (isMounted) {
+        setOpenModalFor(type);
+        setModalVisible(true);
+      }
+    };
+    eventBus.on("openTrackerModal", onOpenTrackerModal);
+
+    return () => {
+      isMounted = false;
+      eventBus.off("dailyGoalsUpdated", onGoalsUpdated);
+      eventBus.off("openTrackerModal", onOpenTrackerModal);
+    };
+  }, []);
+
+  const stepsGoal = dailyGoals.stepsGoal || 10000;
+  const sleepGoal = dailyGoals.sleepGoal || 8;
+  const waterGoal = dailyGoals.waterGoal || 10;
 
   const [modalVisible, setModalVisible] = useState(false);
   const [openModalFor, setOpenModalFor] = useState<"sleep" | "steps" | "water">(
@@ -74,6 +106,7 @@ function HealthDashboardContent({
   // Android Health Connect Sync Modal state
   const [healthConnectModalVisible, setHealthConnectModalVisible] = useState(false);
   const [healthConnectModalType, setHealthConnectModalType] = useState<"steps" | "sleep">("steps");
+  const [syncingMetric, setSyncingMetric] = useState<"steps" | "sleep" | null>(null);
 
   const { isAvailable, syncData, canSync, syncStatus, refreshSyncStatus } =
     healthSync;
@@ -282,6 +315,11 @@ function HealthDashboardContent({
               );
             }, 300); // Fixed delay to ensure modal is closed and UI is responsive
 
+            // Sync smart hydration reminder schedule when water is logged
+            if (type === "water") {
+              hydrationReminderService.syncSmartReminders(newValue, waterGoal).catch(() => {});
+            }
+
             // Update streak in background (fire and forget) - defer significantly
             setTimeout(() => {
               createStreak()
@@ -333,6 +371,11 @@ function HealthDashboardContent({
       return;
     }
 
+    // Prevent duplicate sync attempts while one is active
+    if (syncingMetric) {
+      return;
+    }
+
     // For Android, show setup modal first (don't redirect)
     if (Platform.OS === "android") {
       setHealthConnectModalType("steps");
@@ -340,21 +383,38 @@ function HealthDashboardContent({
       return;
     }
 
-    // For iOS, redirect to splash screen and sync in background
-    // Store sync in progress flag
-    await AsyncStorage.setItem("healthSyncInProgress", JSON.stringify({ type: "steps", platform: Platform.OS }));
+    setSyncingMetric("steps");
+    setSnackbarMsg("Syncing steps...");
+    setSnackbarVisible(true);
 
     // Start sync in background (don't await)
-    syncData("steps").then(async (result) => {
-      // Clear sync flag when done
-      await AsyncStorage.removeItem("healthSyncInProgress");
-    }).catch(async () => {
-      // Clear sync flag on error
-      await AsyncStorage.removeItem("healthSyncInProgress");
-    });
-
-    // Redirect to splash screen (sync is running in background)
-    safeRouter.navigate("/secondsplashscreen");
+    syncData("steps")
+      .then(async (result) => {
+        // Clear sync flag when done
+        await AsyncStorage.removeItem("healthSyncInProgress");
+        if (result.success) {
+          // Refresh tracking data from backend
+          try {
+            const response = await trackService.getCurrentDayTrackData();
+            if (response.success && response.data?.steps) {
+              dispatch(updateTrackingField({ type: "steps", data: response.data.steps }));
+            }
+          } catch {}
+          setSnackbarMsg("Steps synced successfully!");
+        } else {
+          setSnackbarMsg("Steps sync failed. Please try again.");
+        }
+        setSnackbarVisible(true);
+      })
+      .catch(async () => {
+        // Clear sync flag on error
+        await AsyncStorage.removeItem("healthSyncInProgress");
+        setSnackbarMsg("Steps sync failed. Please try again.");
+        setSnackbarVisible(true);
+      })
+      .finally(() => {
+        setSyncingMetric(null);
+      });
   };
 
   /**
@@ -363,20 +423,49 @@ function HealthDashboardContent({
   const handleHealthConnectContinue = async () => {
     setHealthConnectModalVisible(false);
 
+    if (syncingMetric) return;
+    setSyncingMetric(healthConnectModalType);
+
     // Store sync in progress flag
-    await AsyncStorage.setItem("healthSyncInProgress", JSON.stringify({ type: healthConnectModalType, platform: Platform.OS }));
+    await AsyncStorage.setItem(
+      "healthSyncInProgress",
+      JSON.stringify({ type: healthConnectModalType, platform: Platform.OS })
+    );
+
+    // Sync in-place with snackbar feedback (no navigation to splash screen)
+    setSnackbarMsg(`Syncing ${healthConnectModalType}...`);
+    setSnackbarVisible(true);
 
     // Start sync in background (don't await)
-    syncData(healthConnectModalType).then(async (result) => {
-      // Clear sync flag when done
-      await AsyncStorage.removeItem("healthSyncInProgress");
-    }).catch(async () => {
-      // Clear sync flag on error
-      await AsyncStorage.removeItem("healthSyncInProgress");
-    });
-
-    // Redirect to splash screen (sync is running in background) - same as iOS
-    safeRouter.navigate("/secondsplashscreen");
+    syncData(healthConnectModalType)
+      .then(async (result) => {
+        // Clear sync flag when done
+        await AsyncStorage.removeItem("healthSyncInProgress");
+        if (result.success) {
+          try {
+            const response = await trackService.getCurrentDayTrackData();
+            if (response.success && response.data) {
+              const dataKey = healthConnectModalType === "steps" ? "steps" : "sleep";
+              if (response.data[dataKey]) {
+                dispatch(updateTrackingField({ type: healthConnectModalType, data: response.data[dataKey] }));
+              }
+            }
+          } catch {}
+          setSnackbarMsg(`${healthConnectModalType === "steps" ? "Steps" : "Sleep"} synced successfully!`);
+        } else {
+          setSnackbarMsg(`${healthConnectModalType === "steps" ? "Steps" : "Sleep"} sync failed. Please try again.`);
+        }
+        setSnackbarVisible(true);
+      })
+      .catch(async () => {
+        // Clear sync flag on error
+        await AsyncStorage.removeItem("healthSyncInProgress");
+        setSnackbarMsg(`${healthConnectModalType === "steps" ? "Steps" : "Sleep"} sync failed. Please try again.`);
+        setSnackbarVisible(true);
+      })
+      .finally(() => {
+        setSyncingMetric(null);
+      });
   };
 
   /**
@@ -397,6 +486,10 @@ function HealthDashboardContent({
       return;
     }
 
+    if (syncingMetric) {
+      return;
+    }
+
     // For Android, show setup modal first (don't redirect)
     if (Platform.OS === "android") {
       setHealthConnectModalType("sleep");
@@ -404,21 +497,37 @@ function HealthDashboardContent({
       return;
     }
 
-    // For iOS, redirect to splash screen and sync in background
-    // Store sync in progress flag
-    await AsyncStorage.setItem("healthSyncInProgress", JSON.stringify({ type: "sleep", platform: Platform.OS }));
+    setSyncingMetric("sleep");
+    setSnackbarMsg("Syncing sleep...");
+    setSnackbarVisible(true);
 
     // Start sync in background (don't await)
-    syncData("sleep").then(async (result) => {
-      // Clear sync flag when done
-      await AsyncStorage.removeItem("healthSyncInProgress");
-    }).catch(async () => {
-      // Clear sync flag on error
-      await AsyncStorage.removeItem("healthSyncInProgress");
-    });
-
-    // Redirect to splash screen (sync is running in background)
-    safeRouter.navigate("/secondsplashscreen");
+    syncData("sleep")
+      .then(async (result) => {
+        // Clear sync flag when done
+        await AsyncStorage.removeItem("healthSyncInProgress");
+        if (result.success) {
+          try {
+            const response = await trackService.getCurrentDayTrackData();
+            if (response.success && response.data?.sleep) {
+              dispatch(updateTrackingField({ type: "sleep", data: response.data.sleep }));
+            }
+          } catch {}
+          setSnackbarMsg("Sleep synced successfully!");
+        } else {
+          setSnackbarMsg("Sleep sync failed. Please try again.");
+        }
+        setSnackbarVisible(true);
+      })
+      .catch(async () => {
+        // Clear sync flag on error
+        await AsyncStorage.removeItem("healthSyncInProgress");
+        setSnackbarMsg("Sleep sync failed. Please try again.");
+        setSnackbarVisible(true);
+      })
+      .finally(() => {
+        setSyncingMetric(null);
+      });
   };
 
   return (
@@ -430,7 +539,10 @@ function HealthDashboardContent({
         {/* Steps Card */}
         <TouchableOpacity
           onPress={() => {
-            safeRouter.navigate("/(tabs)/dashboard/track");
+            safeRouter.navigate({
+              pathname: "/(tabs)/dashboard/track",
+              params: { tab: "Steps" },
+            } as any);
           }}
           activeOpacity={0.7}
           delayPressIn={0}
@@ -535,31 +647,49 @@ function HealthDashboardContent({
                 onPress={() => {
                   handleSyncSteps();
                 }}
+                disabled={syncingMetric !== null}
                 activeOpacity={0.7}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                style={styles.syncButton}
+                style={[styles.syncButton, syncingMetric === "steps" && { opacity: 0.7 }]}
                 accessibilityRole="button"
                 accessibilityLabel={Platform.OS === "ios" ? "Sync steps with Apple Health" : "Sync steps with Health Connect"}
               >
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    color: theme.colors.secondPrimary,
-                    fontFamily: theme.fonts.medium,
-                    fontWeight: theme.fontWeights.medium as "500",
-                    fontSize: theme.fontSizes.small,
-                    flexShrink: 1,
-                    flex: 1,
-                  }}
-                >
-                  {Platform.OS === "ios" ? "Sync with Apple Health" : "Sync with Health Connect"}
-                </Text>
-                <Ionicons
-                  name="chevron-forward"
-                  size={16}
-                  color={theme.colors.secondPrimary}
-                  style={{ marginLeft: 4 }}
-                />
+                {syncingMetric === "steps" ? (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <ActivityIndicator size="small" color={theme.colors.secondPrimary} />
+                    <Text
+                      style={{
+                        color: theme.colors.secondPrimary,
+                        fontFamily: theme.fonts.medium,
+                        fontSize: theme.fontSizes.small,
+                      }}
+                    >
+                      Syncing...
+                    </Text>
+                  </View>
+                ) : (
+                  <>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        color: theme.colors.secondPrimary,
+                        fontFamily: theme.fonts.medium,
+                        fontWeight: theme.fontWeights.medium as "500",
+                        fontSize: theme.fontSizes.small,
+                        flexShrink: 1,
+                        flex: 1,
+                      }}
+                    >
+                      {Platform.OS === "ios" ? "Sync with Apple Health" : "Sync with Health Connect"}
+                    </Text>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={16}
+                      color={theme.colors.secondPrimary}
+                      style={{ marginLeft: 4 }}
+                    />
+                  </>
+                )}
               </TouchableOpacity>
             </View>
           )}
@@ -569,7 +699,10 @@ function HealthDashboardContent({
         {/* Sleep Card */}
         <TouchableOpacity
           onPress={() => {
-            safeRouter.navigate("/(tabs)/dashboard/track");
+            safeRouter.navigate({
+              pathname: "/(tabs)/dashboard/track",
+              params: { tab: "Sleep" },
+            } as any);
           }}
           activeOpacity={0.7}
           delayPressIn={0}
@@ -672,31 +805,49 @@ function HealthDashboardContent({
                 onPress={() => {
                   handleSyncSleep();
                 }}
+                disabled={syncingMetric !== null}
                 activeOpacity={0.7}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                style={styles.syncButton}
+                style={[styles.syncButton, syncingMetric === "sleep" && { opacity: 0.7 }]}
                 accessibilityRole="button"
                 accessibilityLabel={Platform.OS === "ios" ? "Sync sleep with Apple Health" : "Sync sleep with Health Connect"}
               >
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    color: theme.colors.secondPrimary,
-                    fontWeight: theme.fontWeights.medium as "500",
-                    fontFamily: theme.fonts.medium,
-                    fontSize: theme.fontSizes.small,
-                    flexShrink: 1,
-                    flex: 1,
-                  }}
-                >
-                  {Platform.OS === "ios" ? "Sync with Apple Health" : "Sync with Health Connect"}
-                </Text>
-                <Ionicons
-                  name="chevron-forward"
-                  size={16}
-                  color={theme.colors.secondPrimary}
-                  style={{ marginLeft: 4 }}
-                />
+                {syncingMetric === "sleep" ? (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <ActivityIndicator size="small" color={theme.colors.secondPrimary} />
+                    <Text
+                      style={{
+                        color: theme.colors.secondPrimary,
+                        fontFamily: theme.fonts.medium,
+                        fontSize: theme.fontSizes.small,
+                      }}
+                    >
+                      Syncing...
+                    </Text>
+                  </View>
+                ) : (
+                  <>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        color: theme.colors.secondPrimary,
+                        fontWeight: theme.fontWeights.medium as "500",
+                        fontFamily: theme.fonts.medium,
+                        fontSize: theme.fontSizes.small,
+                        flexShrink: 1,
+                        flex: 1,
+                      }}
+                    >
+                      {Platform.OS === "ios" ? "Sync with Apple Health" : "Sync with Health Connect"}
+                    </Text>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={16}
+                      color={theme.colors.secondPrimary}
+                      style={{ marginLeft: 4 }}
+                    />
+                  </>
+                )}
               </TouchableOpacity>
             </View>
           )}
@@ -766,7 +917,12 @@ function HealthDashboardContent({
             {waterIntake}/{waterGoal} Glasses
           </Text>
           <TouchableOpacity
-            onPress={() => safeRouter.navigate("/(tabs)/dashboard/track")}
+            onPress={() =>
+              safeRouter.navigate({
+                pathname: "/(tabs)/dashboard/track",
+                params: { tab: "Water" },
+              } as any)
+            }
             style={styles.detailsButton}
             accessibilityRole="button"
             accessibilityLabel={`Water, ${waterIntake} of ${waterGoal} glasses`}

@@ -42,6 +42,7 @@ export default function VideoCallChecker({
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [showVideoModal, setShowVideoModal] = useState(false);
+  const [isPiP, setIsPiP] = useState(false);
   const [snackbarVisible, setSnackbarVisible] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState("");
 
@@ -185,10 +186,11 @@ export default function VideoCallChecker({
         </View>
       </Modal>
 
-      {/* 🎥 Actual Call Fullscreen Modal */}
+      {/* 🎥 Actual Call Fullscreen / Floating PiP Modal */}
       <Modal
         visible={showVideoModal}
-        animationType="slide"
+        transparent={isPiP}
+        animationType={isPiP ? "none" : "slide"}
         onRequestClose={() => setShowVideoModal(false)}
       >
         {callDetails && (
@@ -198,7 +200,11 @@ export default function VideoCallChecker({
             token={callDetails.token}
             isHost={true}
             uid={callDetails.callId}
-            onCallEnd={() => setShowVideoModal(false)} // 👈 pass end handler
+            onCallEnd={() => {
+              setIsPiP(false);
+              setShowVideoModal(false);
+            }}
+            onPiPChange={setIsPiP}
           />
         )}
       </Modal>

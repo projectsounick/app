@@ -47,7 +47,7 @@ export default function SmallHeader({
     (state: RootState) => state.streak.totalStreak
   );
 
-  const cartItems = useSelector((state: RootState) => state.cart.cartItems);
+  const cartCount = useSelector((state: RootState) => state.cart.cartItems?.length ?? 0);
   const dispatch = useDispatch();
   const [profilePic, setProfilePic] = useState<string | null>(null);
   const [weight, setWeight] = useState<number | null>(null);
@@ -67,17 +67,32 @@ export default function SmallHeader({
   const paddingVert = width < 360 ? 12 : width < 400 ? 14 : 16;
   const hitSlop = { top: 8, bottom: 8, left: 6, right: 6 };
 
-  const readHeaderData = useCallback(async () => {
+  const lastReadTimeRef = React.useRef(0);
+  const cachedDataRef = React.useRef<{
+    profilePic: string | null;
+    weight: number | null;
+    notificationCount: number;
+  } | null>(null);
+
+  const readHeaderData = useCallback(async (force = false) => {
+    const now = Date.now();
+    if (!force && cachedDataRef.current && (now - lastReadTimeRef.current < 30000)) {
+      return cachedDataRef.current;
+    }
+
     const [user, notifications] = await Promise.all([
       asyncStorageUtils.checkIfKeyExistsInAsyncStorage("user"),
       getStoredNotifications(),
     ]);
 
-    return {
+    const result = {
       profilePic: user.exists ? user.data?.profilePic ?? null : null,
       weight: user.exists ? user.data?.weight ?? null : null,
       notificationCount: notifications?.length ?? 0,
     };
+    cachedDataRef.current = result;
+    lastReadTimeRef.current = now;
+    return result;
   }, []);
 
   useFocusEffect(
@@ -103,7 +118,7 @@ export default function SmallHeader({
   useEffect(() => {
     let active = true;
     async function refreshHeader() {
-      const data = await readHeaderData();
+      const data = await readHeaderData(true);
       if (!active) return;
       setProfilePic(data.profilePic);
       setWeight(data.weight);
@@ -111,6 +126,7 @@ export default function SmallHeader({
     }
 
     function handleClearNotifications() {
+      if (cachedDataRef.current) cachedDataRef.current.notificationCount = 0;
       if (active) setNotificationResponseLength(0);
     }
 
@@ -137,7 +153,7 @@ export default function SmallHeader({
         colors={isDark ? [theme.colors.background, theme.colors.backgroundSecondary] : ["#140A21", "#522987"]}
         start={{ x: 0, y: 0 }}
         style={{
-          paddingTop: Platform.OS === "android" ? Math.max(insets.top, 14) : 14,
+          paddingTop: Math.max(insets.top, Platform.OS === "ios" ? 44 : 14) + (Platform.OS === "ios" ? 6 : 0),
           paddingHorizontal: paddingHoriz,
           paddingBottom: paddingVert,
           borderBottomLeftRadius: 18,
@@ -150,7 +166,7 @@ export default function SmallHeader({
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            marginTop: Platform.OS === "ios" ? topPadding : 0,
+            marginTop: Platform.OS === "ios" ? 2 : 0,
           }}
         >
           {/* Left */}
@@ -323,11 +339,11 @@ export default function SmallHeader({
                 hitSlop={hitSlop}
                 onPress={() => safeRouter.navigate("/dashboard/cart")}
                 accessibilityRole="button"
-                accessibilityLabel={`Shopping cart, ${cartItems?.length || 0} items`}
+                accessibilityLabel={`Shopping cart, ${cartCount || 0} items`}
                 accessibilityHint="Opens your shopping cart"
               >
                 <Feather name="shopping-cart" size={iconSize} color="white" />
-                {cartItems && cartItems.length > 0 ? (
+                {cartCount > 0 ? (
                   <View
                     style={{
                       minWidth: 15,
@@ -343,7 +359,7 @@ export default function SmallHeader({
                     }}
                   >
                     <Text style={{ color: "white", fontSize: 8.5, fontWeight: "700" }}>
-                      {cartItems.length > 99 ? "99+" : cartItems.length}
+                      {cartCount > 99 ? "99+" : cartCount}
                     </Text>
                   </View>
                 ) : null}

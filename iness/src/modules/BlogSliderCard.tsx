@@ -95,6 +95,8 @@ function BlogSliderCard() {
         data={dashboardBlogs}
         horizontal
         showsHorizontalScrollIndicator={false}
+        nestedScrollEnabled={true}
+        directionalLockEnabled={true}
         contentContainerStyle={{ paddingLeft: 4, paddingRight: 12, paddingTop: 6, paddingBottom: 6 }}
         initialNumToRender={2}
         maxToRenderPerBatch={3}

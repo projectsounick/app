@@ -1,9 +1,9 @@
-import { Tabs, usePathname } from "expo-router";
+import { Tabs, usePathname, router } from "expo-router";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import React from "react";
-import { View, Dimensions } from "react-native";
+import React, { useRef } from "react";
+import { View, Dimensions, BackHandler, ToastAndroid, Platform } from "react-native";
 import CustomTabBar from "@/src/modules/CustomTabBar";
 import theme from "@/src/Theme/globalTheme";
 import Imagepicker from "@/src/modules/Imagepicker";
@@ -38,6 +38,43 @@ export default function DashboardLayout() {
     };
   }, []);
 
+  const lastBackPressRef = useRef<number>(0);
+
+  // Android hardware back button handler
+  React.useEffect(() => {
+    if (Platform.OS !== "android") return;
+
+    const onBackPress = () => {
+      const isHome =
+        pathname === "/dashboard/tabs" ||
+        pathname === "/dashboard/tabs/" ||
+        pathname.endsWith("/dashboard/tabs/index");
+
+      if (!isHome) {
+        // Return to Home tab from any other tab
+        router.replace("/(tabs)/dashboard/tabs");
+        return true;
+      }
+
+      // On Home tab: double press to exit
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 2000) {
+        BackHandler.exitApp();
+        return true;
+      }
+
+      lastBackPressRef.current = now;
+      ToastAndroid.show("Press back again to exit", ToastAndroid.SHORT);
+      return true;
+    };
+
+    const backSubscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      onBackPress
+    );
+    return () => backSubscription.remove();
+  }, [pathname]);
+
   // Staff use the equal-width bar with the Manage tab (no center float button).
   const showFloatingButton =
     !isStaff &&
@@ -46,7 +83,7 @@ export default function DashboardLayout() {
       pathname.endsWith("/dashboard/tabs/index"));
 
   return (
-    <View style={{ flex: 1, flexDirection: "row" }}>
+    <View style={{ flex: 1 }}>
       <Tabs
         tabBar={(props: any) => (
           <CustomTabBar {...props} showManage={isStaff} />
@@ -128,11 +165,14 @@ export default function DashboardLayout() {
       {showFloatingButton && (
         <Portal>
           <View
+            pointerEvents="box-none"
             style={{
               position: "absolute",
               bottom:
                 Math.max(insets.bottom, 0) + TAB_BAR_HEIGHT - FLOAT_BUTTON_SIZE / 2,
               left: SCREEN_WIDTH / 2 - FLOAT_BUTTON_SIZE / 2,
+              width: FLOAT_BUTTON_SIZE,
+              height: FLOAT_BUTTON_SIZE,
               zIndex: 1000,
               elevation: 1000,
             }}

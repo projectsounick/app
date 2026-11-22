@@ -9,7 +9,9 @@ import {
   Animated,
   Platform,
   InteractionManager,
+  Alert,
 } from "react-native";
+import { useLocalSearchParams } from "expo-router";
 import { LineChart } from "react-native-chart-kit";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
@@ -28,6 +30,7 @@ import { useAppleHealthSync } from "@/hooks/useAppleHealthSync";
 import { useAndroidHealthSync } from "@/hooks/useAndroidHealthSync";
 import CustomSnackbar from "@/src/modules/Snackbar";
 import TrackShimmer from "@/src/modules/Shimmer/TrackShimmer";
+import HealthAiAnalysisModal, { HealthAiAnalysisData } from "@/src/Modals/HealthAiAnalysisModal";
 
 const screenWidth = Dimensions.get("window").width;
 
@@ -123,7 +126,13 @@ interface ChartPoint {
 export default function TrackingGraphPage() {
   const theme = useGlobalTheme();
   const { isDark } = useTheme();
-  const [selectedTab, setSelectedTab] = useState<TabType>("Sleep");
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [selectedTab, setSelectedTab] = useState<TabType>(() => {
+    if (params?.tab && (params.tab === "Steps" || params.tab === "Sleep" || params.tab === "Water")) {
+      return params.tab as TabType;
+    }
+    return "Sleep";
+  });
   const [monthOffset, setMonthOffset] = useState(0);
   const currentMonth = dayjs().add(monthOffset, "month");
   const normalizeDate = (dateStr: string) =>
@@ -134,6 +143,252 @@ export default function TrackingGraphPage() {
   const [snackbarVisible, setSnackbarVisible] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState("");
   const dispatch = useDispatch();
+
+  // AI Analysis States
+  const [aiModalVisible, setAiModalVisible] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiAnalysisData, setAiAnalysisData] = useState<HealthAiAnalysisData | null>(null);
+  const [aiQuota, setAiQuota] = useState<{
+    remainingCount: number;
+    dailyLimit: number;
+    latestAnalysis?: any;
+  } | null>(null);
+
+  // Sync selected tab if route params change
+  useEffect(() => {
+    if (params?.tab && (params.tab === "Steps" || params.tab === "Sleep" || params.tab === "Water")) {
+      setSelectedTab(params.tab as TabType);
+    }
+  }, [params?.tab]);
+
+  // Load AI Quota on mount
+  useEffect(() => {
+    trackService
+      .getHealthAiQuota()
+      .then((res) => {
+        if (res.success && res.data) {
+          setAiQuota({
+            remainingCount: res.data.remainingCount ?? 2,
+            dailyLimit: res.data.dailyLimit ?? 2,
+            latestAnalysis: res.data.latestAnalysis || null,
+          });
+        }
+      })
+      .catch((err) => {
+        console.log("[Track] Quota fetch error:", err);
+      });
+  }, []);
+
+  const handleRequestAiAnalysis = useCallback(
+    async (type: "steps" | "sleep") => {
+      if (aiLoading) return;
+
+      // Check daily limit (2 per day per user)
+      if (aiQuota && aiQuota.remainingCount <= 0) {
+        if (aiQuota.latestAnalysis) {
+          Alert.alert(
+            "Daily Limit Reached",
+            "You have reached your limit of 2 AI health analyses for today. Would you like to view your latest analysis from today?",
+            [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "View Today's Analysis",
+                onPress: () => {
+                  setAiAnalysisData(aiQuota.latestAnalysis);
+                  setAiModalVisible(true);
+                },
+              },
+            ]
+          );
+        } else {
+          Alert.alert(
+            "Daily Limit Reached",
+            "You have used your 2 daily AI health analyses for today. Please check back tomorrow!",
+            [{ text: "OK" }]
+          );
+        }
+        return;
+      }
+
+      setAiLoading(true);
+      try {
+        const res = await trackService.getHealthAiAnalysis({
+          type,
+          month: currentMonth.format("YYYY-MM"),
+        });
+
+        if (res.success && res.data) {
+          setAiAnalysisData(res.data);
+          if (res.data.remainingCount !== undefined) {
+            setAiQuota({
+              remainingCount: res.data.remainingCount,
+              dailyLimit: res.data.dailyLimit || 2,
+              latestAnalysis: res.data,
+            });
+          }
+          setAiModalVisible(true);
+        } else {
+          const errMsg = res.message || "Failed to generate AI health analysis.";
+          if (res.data?.remainingCount !== undefined) {
+            setAiQuota((prev) => ({
+              remainingCount: res.data.remainingCount,
+              dailyLimit: res.data.dailyLimit || 2,
+              latestAnalysis: res.data || prev?.latestAnalysis,
+            }));
+          }
+          Alert.alert("AI Health Analysis", errMsg);
+        }
+      } catch (error: any) {
+        console.error("[Track] AI Analysis Error:", error);
+        Alert.alert(
+          "AI Health Analysis",
+          "Unable to complete AI analysis at this moment. Please try again."
+        );
+      } finally {
+        setAiLoading(false);
+      }
+    },
+    [aiLoading, aiQuota, currentMonth]
+  );
+
+  const renderAiAnalysisBanner = () => {
+    if (selectedTab !== "Steps" && selectedTab !== "Sleep") return null;
+
+    const isSteps = selectedTab === "Steps";
+    const primaryColor = isSteps ? "#9747FF" : "#B39DDB";
+    const bgLight = isSteps
+      ? isDark
+        ? "rgba(151, 71, 255, 0.12)"
+        : "#F3EDFF"
+      : isDark
+      ? "rgba(179, 157, 219, 0.12)"
+      : "#EDE7F6";
+    const remaining = aiQuota?.remainingCount ?? 2;
+    const isLimitReached = remaining <= 0;
+
+    return (
+      <TouchableOpacity
+        activeOpacity={0.8}
+        onPress={() => handleRequestAiAnalysis(isSteps ? "steps" : "sleep")}
+        disabled={aiLoading}
+        style={{
+          backgroundColor: bgLight,
+          borderRadius: 18,
+          padding: 16,
+          marginBottom: 20,
+          borderWidth: 1.5,
+          borderColor: primaryColor,
+          shadowColor: primaryColor,
+          shadowOffset: { width: 0, height: 2 },
+          shadowOpacity: isDark ? 0.2 : 0.1,
+          shadowRadius: 6,
+          elevation: 3,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={`Analyze ${selectedTab} with AI`}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", flex: 1, marginRight: 12 }}>
+          <View
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 14,
+              backgroundColor: primaryColor,
+              alignItems: "center",
+              justifyContent: "center",
+              marginRight: 12,
+            }}
+          >
+            {aiLoading ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <MaterialCommunityIcons name="creation" size={24} color="#FFFFFF" />
+            )}
+          </View>
+          <View style={{ flex: 1 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 2 }}>
+              <Text
+                style={{
+                  fontSize: 15,
+                  fontWeight: "700",
+                  color: theme.colors.text,
+                  fontFamily: theme.fonts.bold,
+                }}
+              >
+                {aiLoading ? "Analyzing..." : `AI ${selectedTab} Analysis`}
+              </Text>
+              <View
+                style={{
+                  backgroundColor: isLimitReached ? "#FF9800" : primaryColor,
+                  paddingHorizontal: 6,
+                  paddingVertical: 2,
+                  borderRadius: 6,
+                }}
+              >
+                <Text style={{ color: "#FFFFFF", fontSize: 9, fontWeight: "800" }}>
+                  {isLimitReached ? "LIMIT REACHED" : "AI COACH"}
+                </Text>
+              </View>
+            </View>
+            <Text
+              style={{
+                fontSize: 12,
+                color: theme.colors.textSecondary,
+                fontFamily: theme.fonts.regular,
+                lineHeight: 16,
+              }}
+            >
+              {aiLoading
+                ? "Iness AI Coach is evaluating your data..."
+                : "Deep insights, recovery scores & targets"}
+            </Text>
+          </View>
+        </View>
+
+        <View style={{ alignItems: "flex-end" }}>
+          <View
+            style={{
+              backgroundColor: isLimitReached
+                ? "rgba(255, 152, 0, 0.15)"
+                : isDark
+                ? "rgba(255,255,255,0.1)"
+                : "#FFFFFF",
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: isLimitReached
+                ? "#FF9800"
+                : isDark
+                ? theme.colors.border
+                : "rgba(0,0,0,0.06)",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
+            }}
+          >
+            <Ionicons
+              name="sparkles"
+              size={12}
+              color={isLimitReached ? "#FF9800" : primaryColor}
+            />
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: "700",
+                color: isLimitReached ? "#FF9800" : primaryColor,
+              }}
+            >
+              {isLimitReached ? "0/2 left" : `${remaining}/2 left`}
+            </Text>
+          </View>
+        </View>
+      </TouchableOpacity>
+    );
+  };
   const totalTrackData = useSelector(
     (state: RootState) => state.track.totalTrackData as TrackingData[]
   );
@@ -862,6 +1117,9 @@ export default function TrackingGraphPage() {
                     </View>
                   )}
                 </View>
+
+                {/* AI Analysis Button Card */}
+                {renderAiAnalysisBanner()}
 
                 {/* Chart Card */}
                 <View
@@ -2140,6 +2398,9 @@ export default function TrackingGraphPage() {
                     )}
                   </View>
 
+                  {/* AI Analysis Button Card */}
+                  {renderAiAnalysisBanner()}
+
                   {/* Chart Card */}
                   <View
                     style={{
@@ -2439,6 +2700,14 @@ export default function TrackingGraphPage() {
           </SafeAreaView>
         </ImageBackground>
       )}
+
+      {/* Health AI Analysis Modal */}
+      <HealthAiAnalysisModal
+        visible={aiModalVisible}
+        onClose={() => setAiModalVisible(false)}
+        type={selectedTab === "Steps" ? "steps" : "sleep"}
+        data={aiAnalysisData}
+      />
     </>
   );
 }

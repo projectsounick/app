@@ -575,15 +575,28 @@ export function FeedFeatureHeader({
                 <TouchableOpacity
                   style={styles.addStoryBadge}
                   activeOpacity={0.85}
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                   onPress={() => void pickStoryMedia()}
                 >
-                  <Ionicons name="add" size={14} color="#FFF" />
+                  <Ionicons name="add" size={16} color="#FFF" />
                 </TouchableOpacity>
               )}
             </TouchableOpacity>
-            <Text numberOfLines={1} style={styles.storyName}>
-              {submittingStory ? "Posting…" : justSharedStory ? "Posted! ✓" : "Your story"}
-            </Text>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => {
+                if (hasMyStory) {
+                  void openStory(myStories[0]);
+                } else {
+                  void pickStoryMedia();
+                }
+              }}
+              hitSlop={{ top: 6, bottom: 10, left: 10, right: 10 }}
+            >
+              <Text numberOfLines={1} style={styles.storyName}>
+                {submittingStory ? "Posting…" : justSharedStory ? "Posted! ✓" : "Your story"}
+              </Text>
+            </TouchableOpacity>
           </View>
         )}
         ListEmptyComponent={loading ? <ActivityIndicator style={styles.hubLoader} color={theme.colors.secondPrimary} /> : null}
@@ -1288,7 +1301,7 @@ const makeStyles = (theme: any) => StyleSheet.create({
   storyRingMuted: { borderColor: theme.colors.border, borderWidth: 1.5, borderStyle: "dashed" },
   storyAvatarInner: { alignItems: "center", backgroundColor: theme.colors.backgroundCardLight, borderRadius: 28, height: 56, justifyContent: "center", overflow: "hidden", width: 56 },
   storyAvatarImage: { height: "100%", width: "100%" },
-  addStoryBadge: { alignItems: "center", backgroundColor: theme.colors.secondPrimary, borderColor: theme.colors.background, borderRadius: 11, borderWidth: 2, bottom: -1, height: 22, justifyContent: "center", position: "absolute", right: -1, width: 22 },
+  addStoryBadge: { alignItems: "center", backgroundColor: theme.colors.secondPrimary, borderColor: theme.colors.background, borderRadius: 13, borderWidth: 2, bottom: -2, height: 26, justifyContent: "center", position: "absolute", right: -2, width: 26 },
   storyInitial: { color: theme.colors.secondPrimary, fontFamily: theme.fonts.bold, fontSize: 18 },
   storyName: { color: theme.colors.textSecondary, fontFamily: theme.fonts.medium, fontSize: 11, marginTop: 5, maxWidth: 70, textAlign: "center" },
   hubLoader: { height: 68, justifyContent: "center", width: 50 },

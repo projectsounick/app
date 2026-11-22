@@ -2,6 +2,10 @@ import { AsyncStorageCheckResult } from "@/src/interfaces/otherInterfaces";
 import { UserData } from "@/src/interfaces/UserInterface";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+// Isolated backup keys for auth tokens — never wiped by profile updates
+const BACKUP_ACCESS_TOKEN_KEY = "@iness_access_token";
+const BACKUP_REFRESH_TOKEN_KEY = "@iness_refresh_token";
+
 /// Exporting the Utility functions for AsyncStorage --------------------------------------/
 export const asyncStorageUtils = {
   storeUserInAsyncStorage,
@@ -18,6 +22,14 @@ async function storeUserInAsyncStorage(userData: any) {
   try {
     const jsonValue = JSON.stringify(userData);
     await AsyncStorage.setItem("user", jsonValue);
+    // Mirror auth tokens to isolated backup keys
+    const token = userData?.jwtToken || userData?.accessToken;
+    if (token) {
+      AsyncStorage.setItem(BACKUP_ACCESS_TOKEN_KEY, token).catch(() => {});
+    }
+    if (userData?.refreshToken) {
+      AsyncStorage.setItem(BACKUP_REFRESH_TOKEN_KEY, userData.refreshToken).catch(() => {});
+    }
   } catch {
     console.error("Failed to save user data to AsyncStorage");
   }
@@ -62,6 +74,12 @@ async function updateUserAccessToken(
 
     // Save the updated object back to AsyncStorage
     await AsyncStorage.setItem("user", JSON.stringify(userObj));
+
+    // Also mirror tokens to isolated backup keys so profile updates can never wipe them
+    AsyncStorage.setItem(BACKUP_ACCESS_TOKEN_KEY, newAccessToken).catch(() => {});
+    if (refreshToken) {
+      AsyncStorage.setItem(BACKUP_REFRESH_TOKEN_KEY, refreshToken).catch(() => {});
+    }
   } catch {
     console.error("Failed to update access token");
   }
@@ -89,14 +107,32 @@ async function hasAuthenticatedUserSession(): Promise<boolean> {
     const userResponse =
       await checkIfKeyExistsInAsyncStorage<Record<string, any>>("user");
 
-    if (!userResponse.exists || !userResponse.data) {
-      return false;
+    if (userResponse.exists && userResponse.data) {
+      const token =
+        userResponse.data.jwtToken || userResponse.data.accessToken;
+      if (token) return true;
     }
 
-    const token =
-      userResponse.data.jwtToken || userResponse.data.accessToken;
+    // Fallback: check isolated backup token key before declaring session dead.
+    // This prevents accidental logouts caused by profile update race conditions
+    // that temporarily wipe jwtToken from the main "user" JSON object.
+    const backupToken = await AsyncStorage.getItem(BACKUP_ACCESS_TOKEN_KEY);
+    if (backupToken) {
+      // Auto-heal the user object so subsequent reads don't hit this path again
+      if (userResponse.exists && userResponse.data) {
+        userResponse.data.jwtToken = backupToken;
+        userResponse.data.accessToken = backupToken;
+        // Also restore backup refresh token if available
+        const backupRefresh = await AsyncStorage.getItem(BACKUP_REFRESH_TOKEN_KEY);
+        if (backupRefresh) {
+          userResponse.data.refreshToken = backupRefresh;
+        }
+        await AsyncStorage.setItem("user", JSON.stringify(userResponse.data));
+      }
+      return true;
+    }
 
-    return Boolean(token);
+    return false;
   } catch {
     console.error("Failed to check authenticated session");
     return false;
@@ -120,15 +156,24 @@ async function storeScreenName(
 }
 
 /// Function to update user data in AsyncStorage
+/// IMPORTANT: This function is called by profile edits, dark mode, promo video dismiss etc.
+/// It must NEVER wipe auth tokens (jwtToken, accessToken, refreshToken) even if the
+/// backend response (which only contains profile fields) does not include them.
 async function updateUserDataInAsyncStorage(updates: Partial<UserData>) {
   try {
     const existing = await AsyncStorage.getItem("user");
-    const user: UserData = existing ? JSON.parse(existing) : {};
+    const user: any = existing ? JSON.parse(existing) : {};
     
     // Preserve the original _id from stored user data
     // Backend might return userDetails._id which should not overwrite user._id
     // userDetails has userId field that references user._id, not its own _id
     const originalUserId = user._id;
+
+    // Preserve auth tokens — backend profile responses never include these,
+    // so a naive merge would erase them, causing an instant forced logout.
+    const preservedJwt = user.jwtToken || user.accessToken;
+    const preservedRefresh = user.refreshToken;
+    const preservedRefreshExpiry = user.refreshTokenExpiresAt;
     
     // Merge updates with existing user data
     const updated = { ...user, ...updates };
@@ -137,12 +182,22 @@ async function updateUserDataInAsyncStorage(updates: Partial<UserData>) {
     // This prevents userDetails._id (if present in backend response) from overwriting user._id
     // For theme changes and other updates, we should never change the _id
     if (originalUserId) {
-      // Only keep the original _id if updates._id is undefined or matches original
-      // If updates explicitly provides a different _id, we still preserve original (shouldn't happen)
       updated._id = originalUserId;
     }
 
-    let response = await AsyncStorage.setItem("user", JSON.stringify(updated));
+    // Restore auth tokens if the update payload didn't explicitly include them
+    if (preservedJwt && !updated.jwtToken) {
+      updated.jwtToken = preservedJwt;
+      updated.accessToken = preservedJwt;
+    }
+    if (preservedRefresh && !updated.refreshToken) {
+      updated.refreshToken = preservedRefresh;
+    }
+    if (preservedRefreshExpiry && !updated.refreshTokenExpiresAt) {
+      updated.refreshTokenExpiresAt = preservedRefreshExpiry;
+    }
+
+    await AsyncStorage.setItem("user", JSON.stringify(updated));
   } catch (error) {
     throw new Error("some error has occurred , try again later");
   }

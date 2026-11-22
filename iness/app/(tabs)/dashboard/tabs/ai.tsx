@@ -28,6 +28,7 @@ import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
+import { safeRouter } from "@/src/utils/safeRouter";
 import {
   aiCoachService,
   AiChatMessage,
@@ -45,6 +46,23 @@ interface LocalAttachment {
   name: string;
   size?: number;
   type: "image" | "document";
+}
+
+// Helper to detect if an AI message contains a workout split or nutrition routine
+function isPlanRecommendation(text: string): boolean {
+  if (!text) return false;
+  const lower = text.toLowerCase();
+  const hasWorkout =
+    (lower.includes("set") && lower.includes("rep")) ||
+    lower.includes("routine") ||
+    lower.includes("day 1") ||
+    lower.includes("warm-up") ||
+    lower.includes("workout");
+  const hasDiet =
+    (lower.includes("breakfast") && lower.includes("lunch")) ||
+    lower.includes("meal plan") ||
+    (lower.includes("protein") && lower.includes("calories"));
+  return (hasWorkout || hasDiet) && text.length > 70;
 }
 
 // Formatted AI message text renderer
@@ -463,6 +481,27 @@ export default function AiCoachTab() {
       setTimeout(() => setCopiedId(null), 2000);
     } catch {
       // ignore
+    }
+  };
+
+  // 1-Tap Save AI Plan to Active Routine
+  const handleSaveToRoutine = async (planText: string) => {
+    try {
+      await Clipboard.setStringAsync(planText);
+      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      Alert.alert(
+        "Plan Saved & Ready!",
+        "This routine has been copied to your clipboard. Would you like to view your Active Workout Plan now?",
+        [
+          { text: "Stay in AI Coach", style: "cancel" },
+          {
+            text: "View Active Plan",
+            onPress: () => safeRouter.push("/dashboard/activeManualPlan" as any),
+          },
+        ]
+      );
+    } catch {
+      Alert.alert("Routine Copied", "Plan copied to clipboard!");
     }
   };
 
@@ -945,11 +984,32 @@ export default function AiCoachTab() {
                         {item.content}
                       </Text>
                     ) : (
-                      <FormattedAiText
-                        content={item.content}
-                        textColor={colors.text}
-                        accentColor={colors.brandPurple}
-                      />
+                      <>
+                        <FormattedAiText
+                          content={item.content}
+                          textColor={colors.text}
+                          accentColor={colors.brandPurple}
+                        />
+
+                        {isPlanRecommendation(item.content) && (
+                          <TouchableOpacity
+                            onPress={() => handleSaveToRoutine(item.content)}
+                            style={[
+                              styles.saveRoutinePill,
+                              {
+                                backgroundColor: `${colors.brandPurple}18`,
+                                borderColor: `${colors.brandPurple}50`,
+                              },
+                            ]}
+                            activeOpacity={0.75}
+                          >
+                            <MaterialCommunityIcons name="clipboard-check" size={15} color={colors.brandPurple} />
+                            <Text style={[styles.saveRoutinePillText, { color: colors.brandPurple }]}>
+                              Save directly to My Active Routine
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </>
                     )}
 
                     {/* AI Bubble Footer */}
@@ -1650,6 +1710,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
     flex: 1,
+  },
+  saveRoutinePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginTop: 10,
+    alignSelf: "flex-start",
+  },
+  saveRoutinePillText: {
+    fontSize: 12,
+    fontWeight: "700",
   },
   aiFooter: {
     flexDirection: "row",

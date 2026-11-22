@@ -10,7 +10,7 @@ import {
 import { useEffect } from "react";
 
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { StyleSheet, Text, LogBox } from "react-native";
+import { StyleSheet, Text, LogBox, Platform } from "react-native";
 import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
 import eventBus from "@/event";
@@ -29,6 +29,9 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { PaperProvider } from "react-native-paper";
 import AppUpdateBottomSheet from "@/src/Modals/AndroidVersionUpdateModal";
 import AppErrorBoundary from "@/src/Components/AppErrorBoundary";
+import * as Linking from "expo-linking";
+import { handleAppShortcut } from "@/src/utils/shortcutRouter";
+import { hydrationReminderService } from "@/src/services/hydrationReminder.service";
 
 // Fonts
 SplashScreen.preventAutoHideAsync();
@@ -79,6 +82,7 @@ export default function RootLayout() {
         if (hasSession && userResponse.exists) {
           if (userResponse.data?.onboarding) {
             router.replace("/secondsplashscreen");
+            hydrationReminderService.syncSmartReminders().catch(() => {});
           } else {
             router.replace("/Onboarding");
           }
@@ -127,12 +131,21 @@ export default function RootLayout() {
               let screen = "/dashboard/tabs";
               let params: Record<string, any> = (data.params as Record<string, any>) || {};
 
-              if (data.type === "support_message") {
+              if (data.type === "water_reminder") {
+                handleAppShortcut("log_water");
+                return;
+              } else if (data.type === "meal_reminder" || data.type === "snap_meal" || data.type === "meal") {
+                handleAppShortcut("log_meal");
+                return;
+              } else if (data.type === "support_message") {
                 screen = "/dashboard/supportchat";
               } else if (data.type === "post_like" || data.type === "comment") {
                 screen = "/dashboard/tabs/feed";
-              } else if (data.type === "session") {
+              } else if (data.type === "session" || data.type === "session_feedback") {
                 screen = "/dashboard/tabs";
+                if (data.sessionId) {
+                  params.sessionId = data.sessionId;
+                }
               } else if (data.type === "trainer_chat") {
                 screen = "/dashboard/trainerchat";
                 // Include trainer chat params if available
@@ -188,6 +201,25 @@ export default function RootLayout() {
     }
   }, [fontsLoaded]);
 
+  // Handle App Icon Shortcuts (Android & iOS)
+  useEffect(() => {
+    Linking.getInitialURL().then((url) => {
+      if (url) {
+        handleAppShortcut(url);
+      }
+    });
+
+    const sub = Linking.addEventListener("url", (event) => {
+      if (event?.url) {
+        handleAppShortcut(event.url);
+      }
+    });
+
+    return () => {
+      sub.remove();
+    };
+  }, []);
+
   useEffect(() => {
     // Listener: store notification on receipt
     const receivedSubscription = Notifications.addNotificationReceivedListener(
@@ -226,12 +258,21 @@ export default function RootLayout() {
             let screen = "/dashboard/tabs";
             let params: Record<string, any> = data.params || {};
 
-            if (data.type === "support_message") {
+            if (data.type === "water_reminder") {
+              handleAppShortcut("log_water");
+              return;
+            } else if (data.type === "meal_reminder" || data.type === "snap_meal" || data.type === "meal") {
+              handleAppShortcut("log_meal");
+              return;
+            } else if (data.type === "support_message") {
               screen = "/dashboard/supportchat";
             } else if (data.type === "post_like" || data.type === "comment") {
               screen = "/dashboard/tabs/feed";
-            } else if (data.type === "session") {
+            } else if (data.type === "session" || data.type === "session_feedback") {
               screen = "/dashboard/tabs";
+              if (data.sessionId) {
+                params.sessionId = data.sessionId;
+              }
             } else if (data.type === "trainer_chat") {
               screen = "/dashboard/trainerchat";
               // Include trainer chat params if available
@@ -288,13 +329,19 @@ export default function RootLayout() {
     );
 
     async function hideNavBar() {
-      // Hide nav bar (expo-navigation-bar)
-      await NavigationBar.setVisibilityAsync("hidden");
+      if (Platform.OS === "android") {
+        try {
+          // Hide nav bar (expo-navigation-bar)
+          await NavigationBar.setVisibilityAsync("hidden");
 
-      // Force immersive mode (react-native-system-navigation-bar)
-      SystemNavigationBar.stickyImmersive();
+          // Force immersive mode (react-native-system-navigation-bar)
+          SystemNavigationBar.stickyImmersive();
+        } catch {
+          // Ignore navigation bar errors on unsupported Android versions
+        }
+      }
     }
-    hideNavBar();
+    hideNavBar().catch(() => {});
     return () => {
       receivedSubscription.remove();
       responseSubscription.remove();

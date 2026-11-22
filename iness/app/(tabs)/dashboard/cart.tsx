@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { NativeModules, View } from "react-native";
-import { useRouter } from "expo-router";
+import { safeRouter } from "@/src/utils/safeRouter";
 
 import SmallHeader from "@/src/modules/SmallHeader";
 
@@ -69,7 +69,6 @@ function CartScreen() {
     null
   );
   const [loading, setLoading] = useState(false);
-  const router = useRouter();
   const [snackbarOpen, setSnackBarOpen] = useState(false);
 
   const [snackbarMessage, setSnackbarMessage] = useState("");
@@ -110,7 +109,7 @@ function CartScreen() {
         createdOrderId = orderId;
         await AsyncStorage.setItem("currentOrderId", orderId);
         await AsyncStorage.removeItem("paymentError");
-        router.replace("/(tabs)/dashboard/paymentsuccess");
+        safeRouter.replace("/(tabs)/dashboard/paymentsuccess");
         return;
       }
 
@@ -175,7 +174,7 @@ function CartScreen() {
         await AsyncStorage.removeItem("paymentError");
       }
 
-      router.replace("/(tabs)/dashboard/paymentsuccess");
+      safeRouter.replace("/(tabs)/dashboard/paymentsuccess");
     } catch (error: any) {
       const errorMessage = extractRazorpayErrorMessage(error);
 
@@ -189,7 +188,7 @@ function CartScreen() {
           if (statusResponse?.success && resolvedStatus === "success") {
             await AsyncStorage.setItem("currentOrderId", createdOrderId);
             await AsyncStorage.removeItem("paymentError");
-            router.replace("/(tabs)/dashboard/paymentsuccess");
+            safeRouter.replace("/(tabs)/dashboard/paymentsuccess");
             return;
           }
         } catch (_statusError) {
@@ -206,7 +205,7 @@ function CartScreen() {
       } else {
         await AsyncStorage.removeItem("currentOrderId");
       }
-      router.replace("/(tabs)/dashboard/paymentsuccess");
+      safeRouter.replace("/(tabs)/dashboard/paymentsuccess");
     } finally {
       checkoutInProgressRef.current = false;
       setLoading(false);
@@ -257,14 +256,8 @@ function CartScreen() {
         />
         <AddressModal
           visible={showAddressModal}
-          onClose={async () => {
+          onClose={() => {
             setShowAddressModal(false);
-            await AsyncStorage.removeItem("currentOrderId");
-            await AsyncStorage.setItem(
-              "paymentError",
-              "Checkout was stopped. Delivery address was not provided."
-            );
-            router.replace("/(tabs)/dashboard/paymentsuccess");
           }}
           address={deliveryAddress}
           setAddress={setDeliveryAddress}
