@@ -652,12 +652,24 @@ export default function MealLogFlowModal({
         const jobId = response.jobId;
         setActiveJobId(jobId);
         // Persist permanent image URL right away if returned by queue upload
-        if (response.imageUrl) {
-          setImageUri(response.imageUrl);
+        const resolvedImageUri = response.imageUrl || imageUri || "";
+        if (resolvedImageUri) {
+          setImageUri(resolvedImageUri);
+          await AsyncStorage.setItem("@iness_active_meal_image_uri", resolvedImageUri);
         }
-        // Stay in foreground by default: polling checks in real-time
-        // User can optionally tap "Process in Background" anytime
-        startPollingJob(jobId);
+        await AsyncStorage.setItem("@iness_active_meal_job_id", jobId);
+        eventBus.emit("meal-job-background-started", { jobId });
+
+        // Always dispatch directly to background process flow
+        setAnalyzing(false);
+        setIsAnalyzingInBackground(true);
+        handleClose();
+
+        Alert.alert(
+          "Processing in Background 🍲",
+          "Iness AI is analyzing your meal in the background. You can continue using the app—tap the banner on Home when you're ready to review & save!",
+          [{ text: "OK" }]
+        );
         return;
       }
 
@@ -1405,7 +1417,7 @@ export default function MealLogFlowModal({
                     maxLength={200}
                   />
 
-                  {/* Primary CTA: Analyze with AI Button (Green Theme Shade) */}
+                  {/* Primary CTA: Start Processing Button (Only Background Process Flow) */}
                   <TouchableOpacity
                     style={[
                       styles.analyzeBtn,
@@ -1428,13 +1440,17 @@ export default function MealLogFlowModal({
                       start={{ x: 0, y: 0 }}
                       end={{ x: 1, y: 1 }}
                     >
-                      <Ionicons
-                        name={scanMode === "label" ? "barcode-outline" : "sparkles"}
-                        size={19}
-                        color="#FFF"
-                      />
+                      {analyzing ? (
+                        <ActivityIndicator size="small" color="#FFF" style={{ marginRight: 8 }} />
+                      ) : (
+                        <Ionicons
+                          name="cloud-upload-outline"
+                          size={19}
+                          color="#FFF"
+                        />
+                      )}
                       <Text style={styles.analyzeBtnText}>
-                        {scanMode === "label" ? "Extract Nutrition Facts with AI" : "Analyze with Iness AI"}
+                        {analyzing ? "Starting background processing..." : "Start processing"}
                       </Text>
                     </LinearGradient>
                   </TouchableOpacity>
