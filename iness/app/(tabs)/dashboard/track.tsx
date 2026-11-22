@@ -10,6 +10,7 @@ import {
   Platform,
   InteractionManager,
   Alert,
+  StyleSheet,
 } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { LineChart } from "react-native-chart-kit";
@@ -31,6 +32,9 @@ import { useAndroidHealthSync } from "@/hooks/useAndroidHealthSync";
 import CustomSnackbar from "@/src/modules/Snackbar";
 import TrackShimmer from "@/src/modules/Shimmer/TrackShimmer";
 import HealthAiAnalysisModal, { HealthAiAnalysisData } from "@/src/Modals/HealthAiAnalysisModal";
+import HealthAiHistoryModal from "@/src/Modals/HealthAiHistoryModal";
+import { LinearGradient } from "expo-linear-gradient";
+import * as Haptics from "expo-haptics";
 
 const screenWidth = Dimensions.get("window").width;
 
@@ -146,6 +150,7 @@ export default function TrackingGraphPage() {
 
   // AI Analysis States
   const [aiModalVisible, setAiModalVisible] = useState(false);
+  const [historyModalVisible, setHistoryModalVisible] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiAnalysisData, setAiAnalysisData] = useState<HealthAiAnalysisData | null>(null);
   const [aiQuota, setAiQuota] = useState<{
@@ -268,87 +273,88 @@ export default function TrackingGraphPage() {
 
     return (
       <TouchableOpacity
-        activeOpacity={0.8}
-        onPress={() => handleRequestAiAnalysis(isSteps ? "steps" : "sleep")}
+        activeOpacity={0.88}
+        onPress={() => {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+          handleRequestAiAnalysis(isSteps ? "steps" : "sleep");
+        }}
         disabled={aiLoading}
         style={{
           backgroundColor: bgLight,
-          borderRadius: 18,
+          borderRadius: 20,
           padding: 16,
           marginBottom: 20,
           borderWidth: 1.5,
           borderColor: primaryColor,
           shadowColor: primaryColor,
-          shadowOffset: { width: 0, height: 2 },
-          shadowOpacity: isDark ? 0.2 : 0.1,
-          shadowRadius: 6,
-          elevation: 3,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
+          shadowOffset: { width: 0, height: 4 },
+          shadowOpacity: isDark ? 0.25 : 0.14,
+          shadowRadius: 8,
+          elevation: 4,
         }}
         accessibilityRole="button"
         accessibilityLabel={`Analyze ${selectedTab} with AI`}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", flex: 1, marginRight: 12 }}>
-          <View
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 14,
-              backgroundColor: primaryColor,
-              alignItems: "center",
-              justifyContent: "center",
-              marginRight: 12,
-            }}
-          >
-            {aiLoading ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <MaterialCommunityIcons name="creation" size={24} color="#FFFFFF" />
-            )}
-          </View>
-          <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 2 }}>
-              <Text
-                style={{
-                  fontSize: 15,
-                  fontWeight: "700",
-                  color: theme.colors.text,
-                  fontFamily: theme.fonts.bold,
-                }}
-              >
-                {aiLoading ? "Analyzing..." : `AI ${selectedTab} Analysis`}
-              </Text>
-              <View
-                style={{
-                  backgroundColor: isLimitReached ? "#FF9800" : primaryColor,
-                  paddingHorizontal: 6,
-                  paddingVertical: 2,
-                  borderRadius: 6,
-                }}
-              >
-                <Text style={{ color: "#FFFFFF", fontSize: 9, fontWeight: "800" }}>
-                  {isLimitReached ? "LIMIT REACHED" : "AI COACH"}
-                </Text>
-              </View>
-            </View>
-            <Text
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", flex: 1, marginRight: 10 }}>
+            <View
               style={{
-                fontSize: 12,
-                color: theme.colors.textSecondary,
-                fontFamily: theme.fonts.regular,
-                lineHeight: 16,
+                width: 44,
+                height: 44,
+                borderRadius: 14,
+                backgroundColor: primaryColor,
+                alignItems: "center",
+                justifyContent: "center",
+                marginRight: 12,
               }}
             >
-              {aiLoading
-                ? "Iness AI Coach is evaluating your data..."
-                : "Deep insights, recovery scores & targets"}
-            </Text>
+              {aiLoading ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <MaterialCommunityIcons name="creation" size={24} color="#FFFFFF" />
+              )}
+            </View>
+            <View style={{ flex: 1 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 2 }}>
+                <Text
+                  style={{
+                    fontSize: 15,
+                    fontWeight: "700",
+                    color: theme.colors.text,
+                    fontFamily: theme.fonts.bold,
+                  }}
+                >
+                  {aiLoading ? "Analyzing..." : `AI ${selectedTab} Analysis`}
+                </Text>
+                <View
+                  style={{
+                    backgroundColor: isLimitReached ? "#FF9800" : primaryColor,
+                    paddingHorizontal: 6,
+                    paddingVertical: 2,
+                    borderRadius: 6,
+                  }}
+                >
+                  <Text style={{ color: "#FFFFFF", fontSize: 9, fontWeight: "800" }}>
+                    {isLimitReached ? "LIMIT REACHED" : "AI COACH"}
+                  </Text>
+                </View>
+              </View>
+              <Text
+                style={{
+                  fontSize: 12,
+                  color: theme.colors.textSecondary,
+                  fontFamily: theme.fonts.regular,
+                  lineHeight: 16,
+                }}
+              >
+                {aiLoading
+                  ? "Iness AI Coach is evaluating your data..."
+                  : "Deep insights, recovery scores & targets"}
+              </Text>
+            </View>
           </View>
-        </View>
 
-        <View style={{ alignItems: "flex-end" }}>
+          {/* Quota Badge */}
           <View
             style={{
               backgroundColor: isLimitReached
@@ -356,9 +362,9 @@ export default function TrackingGraphPage() {
                 : isDark
                 ? "rgba(255,255,255,0.1)"
                 : "#FFFFFF",
-              paddingHorizontal: 10,
-              paddingVertical: 6,
-              borderRadius: 12,
+              paddingHorizontal: 8,
+              paddingVertical: 4,
+              borderRadius: 10,
               borderWidth: 1,
               borderColor: isLimitReached
                 ? "#FF9800"
@@ -367,23 +373,106 @@ export default function TrackingGraphPage() {
                 : "rgba(0,0,0,0.06)",
               flexDirection: "row",
               alignItems: "center",
-              gap: 4,
+              gap: 3,
             }}
           >
             <Ionicons
               name="sparkles"
-              size={12}
+              size={11}
               color={isLimitReached ? "#FF9800" : primaryColor}
             />
             <Text
               style={{
-                fontSize: 11,
+                fontSize: 10.5,
                 fontWeight: "700",
                 color: isLimitReached ? "#FF9800" : primaryColor,
               }}
             >
               {isLimitReached ? "0/2 left" : `${remaining}/2 left`}
             </Text>
+          </View>
+        </View>
+
+        {/* Action Row giving unmistakable Click Vibe + History CTA */}
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginTop: 14,
+            paddingTop: 12,
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderTopColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.08)",
+          }}
+        >
+          {/* History Button */}
+          <TouchableOpacity
+            onPress={(e) => {
+              e.stopPropagation();
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+              setHistoryModalVisible(true);
+            }}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 5,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: 12,
+              backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.05)",
+              borderWidth: 1,
+              borderColor: isDark ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.08)",
+            }}
+            activeOpacity={0.8}
+            accessibilityLabel="View AI Analysis History"
+          >
+            <Ionicons name="time-outline" size={15} color={primaryColor} />
+            <Text style={{ fontSize: 12, fontWeight: "700", color: primaryColor }}>
+              History
+            </Text>
+          </TouchableOpacity>
+
+          {/* Primary High-Vibe Clickable CTA Button */}
+          <View
+            style={{
+              borderRadius: 12,
+              overflow: "hidden",
+              shadowColor: primaryColor,
+              shadowOffset: { width: 0, height: 2 },
+              shadowOpacity: 0.3,
+              shadowRadius: 4,
+              elevation: 2,
+            }}
+          >
+            <LinearGradient
+              colors={
+                isSteps
+                  ? ["#9747FF", "#7C3AED"]
+                  : ["#B39DDB", "#7E57C2"]
+              }
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                paddingHorizontal: 16,
+                paddingVertical: 8,
+              }}
+            >
+              {aiLoading ? (
+                <ActivityIndicator size="small" color="#FFF" />
+              ) : (
+                <Ionicons name="sparkles" size={14} color="#FFF" />
+              )}
+              <Text style={{ fontSize: 12.5, fontWeight: "700", color: "#FFF" }}>
+                {aiLoading
+                  ? "Analyzing..."
+                  : isLimitReached
+                  ? "View Today's Analysis"
+                  : "Analyze Now ✨"}
+              </Text>
+            </LinearGradient>
           </View>
         </View>
       </TouchableOpacity>
@@ -2707,6 +2796,18 @@ export default function TrackingGraphPage() {
         onClose={() => setAiModalVisible(false)}
         type={selectedTab === "Steps" ? "steps" : "sleep"}
         data={aiAnalysisData}
+        onOpenHistory={() => setHistoryModalVisible(true)}
+      />
+
+      {/* Health AI History Modal */}
+      <HealthAiHistoryModal
+        visible={historyModalVisible}
+        onClose={() => setHistoryModalVisible(false)}
+        initialType={selectedTab === "Steps" ? "steps" : selectedTab === "Sleep" ? "sleep" : "all"}
+        onSelectAnalysis={(analysis, type) => {
+          setAiAnalysisData(analysis);
+          setAiModalVisible(true);
+        }}
       />
     </>
   );

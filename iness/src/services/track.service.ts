@@ -12,6 +12,8 @@ export const trackService = {
   disableHealthSync,
   getHealthAiAnalysis,
   getHealthAiQuota,
+  getHealthAiHistory,
+  saveHealthAiAnalysis,
 };
 
 //// Funciton for updating the user in using backend then storing in AsyncStorage----/
@@ -76,10 +78,10 @@ async function disableHealthSync(type: "steps" | "sleep", platform: "ios" | "and
 }
 
 /**
- * Generate AI Health Analysis for steps or sleep (Max 2 per day per user)
+ * Generate AI Health Analysis for steps, sleep, or meals (Max 2 per day per user)
  */
 async function getHealthAiAnalysis(params: {
-  type: "steps" | "sleep";
+  type: "steps" | "sleep" | "meal" | string;
   month?: string;
 }): Promise<ApiResponseInterface> {
   const url = `${baseUrl}/health-ai-analysis`;
@@ -92,4 +94,24 @@ async function getHealthAiAnalysis(params: {
 async function getHealthAiQuota(): Promise<ApiResponseInterface> {
   const url = `${baseUrl}/health-ai-analysis`;
   return await fetchWrapper.post(url, { action: "get_quota" });
+}
+
+/**
+ * Get AI Health Analysis history (date-wise)
+ */
+async function getHealthAiHistory(type?: string): Promise<ApiResponseInterface> {
+  const url = `${baseUrl}/health-ai-analysis`;
+  return await fetchWrapper.post(url, { action: "get_history", type });
+}
+
+/**
+ * Save an AI Health Analysis into user's DB table
+ */
+async function saveHealthAiAnalysis(params: {
+  type: string;
+  analysis: any;
+  date?: string;
+}): Promise<ApiResponseInterface> {
+  const url = `${baseUrl}/health-ai-analysis`;
+  return await fetchWrapper.post(url, { action: "save_analysis", ...params });
 }

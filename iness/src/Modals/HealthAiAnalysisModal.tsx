@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef, useState } from "react";
 import {
   Modal,
   View,
@@ -8,9 +8,17 @@ import {
   StyleSheet,
   Dimensions,
   Platform,
+  ActivityIndicator,
+  Alert,
 } from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { useGlobalTheme } from "@/src/Theme/ThemeContext";
+import { LinearGradient } from "expo-linear-gradient";
+import * as Haptics from "expo-haptics";
+import { captureRef } from "react-native-view-shot";
+import * as Sharing from "expo-sharing";
+import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
+import { trackService } from "../services/track.service";
+import dayjs from "dayjs";
 
 const { height: screenHeight, width: screenWidth } = Dimensions.get("window");
 
@@ -24,15 +32,19 @@ export interface HealthAiAnalysisData {
   actionableTips: string[];
   coachEncouragement: string;
   metrics?: {
-    type: "steps" | "sleep";
+    type: "steps" | "sleep" | "meal" | string;
     trackedDays: number;
     averageValue: number;
     targetValue: number;
     achievementRate: number;
     highestDay?: { date: string; value: number } | null;
     lowestDay?: { date: string; value: number } | null;
-    weekdayAvg: number;
-    weekendAvg: number;
+    weekdayAvg?: number;
+    weekendAvg?: number;
+    avgProtein?: number;
+    avgCarbs?: number;
+    avgFat?: number;
+    avgFiber?: number;
   };
   remainingCount?: number;
   dailyLimit?: number;
@@ -41,8 +53,9 @@ export interface HealthAiAnalysisData {
 interface HealthAiAnalysisModalProps {
   visible: boolean;
   onClose: () => void;
-  type: "steps" | "sleep";
+  type: "steps" | "sleep" | "meal" | string;
   data: HealthAiAnalysisData | null;
+  onOpenHistory?: () => void;
 }
 
 export default function HealthAiAnalysisModal({
@@ -50,20 +63,95 @@ export default function HealthAiAnalysisModal({
   onClose,
   type,
   data,
+  onOpenHistory,
 }: HealthAiAnalysisModalProps) {
   const theme = useGlobalTheme();
+  const { isDark } = useTheme();
+
+  const storyCardRef = useRef<View>(null);
+  const [savingToDb, setSavingToDb] = useState<boolean>(false);
+  const [isSaved, setIsSaved] = useState<boolean>(false);
+  const [sharingStory, setSharingStory] = useState<boolean>(false);
 
   if (!data) return null;
 
   const isSteps = type === "steps";
-  const primaryColor = isSteps ? "#9747FF" : "#B39DDB";
-  const accentLight = isSteps ? "#F3EDFF" : "#EDE7F6";
-  const iconName = isSteps ? "walk" : "moon-waning-crescent";
+  const isSleep = type === "sleep";
+  const isMeal = type === "meal";
+
+  const primaryColor = isSteps ? "#9747FF" : isSleep ? "#B39DDB" : "#10B981";
+  const accentLight = isSteps ? "#F3EDFF" : isSleep ? "#EDE7F6" : "#E6F4EA";
+  const iconName = isSteps ? "walk" : isSleep ? "moon-waning-crescent" : "food-apple";
+  const typeTitle = isSteps ? "Steps" : isSleep ? "Sleep" : "Nutrition";
 
   const scoreColor =
     data.score >= 80 ? "#2F8C62" : data.score >= 65 ? "#FF9800" : "#D32F2F";
   const scoreBg =
     data.score >= 80 ? "#E8F5E9" : data.score >= 65 ? "#FFF3E0" : "#FFEBEE";
+
+  const handleSaveToDb = async () => {
+    if (savingToDb || isSaved) return;
+    setSavingToDb(true);
+    try {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      const res = await trackService.saveHealthAiAnalysis({
+        type,
+        analysis: data,
+        date: dayjs().format("YYYY-MM-DD"),
+      });
+      if (res && res.success) {
+        setIsSaved(true);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        Alert.alert(
+          "Saved to Database! 💾",
+          "Your personalized AI health report has been safely saved in your database records. You can view all past reports anytime in History!",
+          [{ text: "OK" }]
+        );
+      } else {
+        Alert.alert("Save Failed", res?.message || "Could not save report to database.");
+      }
+    } catch (err: any) {
+      console.warn("handleSaveToDb error:", err);
+      Alert.alert("Save Error", err?.message || "An error occurred while saving.");
+    } finally {
+      setSavingToDb(false);
+    }
+  };
+
+  const handleShareToStory = async () => {
+    if (sharingStory) return;
+    setSharingStory(true);
+    try {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      if (!storyCardRef.current) {
+        Alert.alert("Share Error", "Unable to capture report image.");
+        return;
+      }
+
+      const uri = await captureRef(storyCardRef, {
+        format: "png",
+        quality: 1.0,
+        result: "tmpfile",
+      });
+
+      const isAvailable = await Sharing.isAvailableAsync();
+      if (!isAvailable) {
+        Alert.alert("Sharing Unavailable", "Sharing is not supported on this device.");
+        return;
+      }
+
+      await Sharing.shareAsync(uri, {
+        mimeType: "image/png",
+        dialogTitle: "Share to Instagram Stories or WhatsApp",
+        UTI: "public.png",
+      });
+    } catch (err: any) {
+      console.warn("handleShareToStory error:", err);
+      Alert.alert("Share Failed", err?.message || "Could not share report image.");
+    } finally {
+      setSharingStory(false);
+    }
+  };
 
   return (
     <Modal
@@ -111,7 +199,7 @@ export default function HealthAiAnalysisModal({
                       { color: theme.colors.text },
                     ]}
                   >
-                    AI {isSteps ? "Steps" : "Sleep"} Analysis
+                    AI {typeTitle} Analysis
                   </Text>
                   <View
                     style={[
@@ -133,16 +221,45 @@ export default function HealthAiAnalysisModal({
               </View>
             </View>
 
-            <TouchableOpacity
-              onPress={onClose}
-              style={[
-                styles.closeButton,
-                { backgroundColor: theme.colors.backgroundSecondary },
-              ]}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Ionicons name="close" size={20} color={theme.colors.textSecondary} />
-            </TouchableOpacity>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              {/* History Button in Header */}
+              {onOpenHistory && (
+                <TouchableOpacity
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                    onClose();
+                    onOpenHistory();
+                  }}
+                  style={[
+                    styles.historyHeaderBtn,
+                    {
+                      backgroundColor: isDark
+                        ? "rgba(151,71,255,0.18)"
+                        : "rgba(151,71,255,0.1)",
+                      borderColor: "rgba(151,71,255,0.3)",
+                    },
+                  ]}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  accessibilityLabel="View AI Analysis History"
+                >
+                  <Ionicons name="time-outline" size={17} color={primaryColor} />
+                  <Text style={[styles.historyHeaderBtnText, { color: primaryColor }]}>
+                    History
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity
+                onPress={onClose}
+                style={[
+                  styles.closeButton,
+                  { backgroundColor: theme.colors.backgroundSecondary },
+                ]}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Ionicons name="close" size={20} color={theme.colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
           </View>
 
           {/* Quota Banner */}
@@ -254,21 +371,19 @@ export default function HealthAiAnalysisModal({
                 <View style={styles.metricItem}>
                   <Text
                     style={[
-                      styles.metricItemLabel,
-                      { color: theme.colors.textMuted },
+                      styles.metricVal,
+                      { color: primaryColor },
                     ]}
                   >
-                    Average
+                    {data.metrics.trackedDays}
                   </Text>
                   <Text
                     style={[
-                      styles.metricItemValue,
-                      { color: theme.colors.text },
+                      styles.metricLbl,
+                      { color: theme.colors.textSecondary },
                     ]}
                   >
-                    {isSteps
-                      ? `${data.metrics.averageValue.toLocaleString()} steps`
-                      : `${data.metrics.averageValue} hrs`}
+                    Tracked Days
                   </Text>
                 </View>
 
@@ -277,21 +392,23 @@ export default function HealthAiAnalysisModal({
                 <View style={styles.metricItem}>
                   <Text
                     style={[
-                      styles.metricItemLabel,
-                      { color: theme.colors.textMuted },
-                    ]}
-                  >
-                    Target
-                  </Text>
-                  <Text
-                    style={[
-                      styles.metricItemValue,
+                      styles.metricVal,
                       { color: primaryColor },
                     ]}
                   >
                     {isSteps
-                      ? `${data.metrics.targetValue.toLocaleString()} steps`
-                      : `${data.metrics.targetValue} hrs`}
+                      ? `${(data.metrics.averageValue || 0).toLocaleString()}`
+                      : isSleep
+                      ? `${data.metrics.averageValue || 0}h`
+                      : `${(data.metrics.averageValue || 0).toLocaleString()} kcal`}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.metricLbl,
+                      { color: theme.colors.textSecondary },
+                    ]}
+                  >
+                    Daily Avg
                   </Text>
                 </View>
 
@@ -300,19 +417,19 @@ export default function HealthAiAnalysisModal({
                 <View style={styles.metricItem}>
                   <Text
                     style={[
-                      styles.metricItemLabel,
-                      { color: theme.colors.textMuted },
-                    ]}
-                  >
-                    Goal Adherence
-                  </Text>
-                  <Text
-                    style={[
-                      styles.metricItemValue,
-                      { color: scoreColor },
+                      styles.metricVal,
+                      { color: primaryColor },
                     ]}
                   >
                     {data.metrics.achievementRate}%
+                  </Text>
+                  <Text
+                    style={[
+                      styles.metricLbl,
+                      { color: theme.colors.textSecondary },
+                    ]}
+                  >
+                    Goal Met
                   </Text>
                 </View>
               </View>
@@ -503,20 +620,183 @@ export default function HealthAiAnalysisModal({
             ) : null}
           </ScrollView>
 
-          {/* Bottom Action Button */}
+          {/* Bottom Action Bar: Save to DB + Share to Story + Done */}
           <View
             style={[
               styles.footer,
               { borderTopColor: theme.colors.border },
             ]}
           >
-            <TouchableOpacity
-              onPress={onClose}
-              style={[styles.doneButton, { backgroundColor: primaryColor }]}
-              activeOpacity={0.8}
+            <View style={styles.footerRow}>
+              {/* Save to DB Button */}
+              <TouchableOpacity
+                onPress={handleSaveToDb}
+                disabled={savingToDb || isSaved}
+                style={[
+                  styles.saveDbBtn,
+                  isSaved
+                    ? { backgroundColor: "rgba(16,185,129,0.15)", borderColor: "#10B981" }
+                    : {
+                        backgroundColor: isDark
+                          ? "rgba(255,255,255,0.08)"
+                          : "rgba(0,0,0,0.05)",
+                        borderColor: theme.colors.border,
+                      },
+                ]}
+                activeOpacity={0.8}
+              >
+                {savingToDb ? (
+                  <ActivityIndicator size="small" color={primaryColor} />
+                ) : isSaved ? (
+                  <>
+                    <Ionicons name="checkmark-circle" size={17} color="#10B981" />
+                    <Text style={[styles.saveDbBtnText, { color: "#10B981" }]}>
+                      Saved to DB
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Ionicons name="bookmark-outline" size={17} color={theme.colors.text} />
+                    <Text style={[styles.saveDbBtnText, { color: theme.colors.text }]}>
+                      Save in DB
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+
+              {/* Share to Story Button (Instagram / WhatsApp) */}
+              <TouchableOpacity
+                onPress={handleShareToStory}
+                disabled={sharingStory}
+                style={styles.storyShareBtn}
+                activeOpacity={0.85}
+              >
+                <LinearGradient
+                  colors={["#FF007A", "#7928CA", "#4F46E5"]}
+                  style={styles.storyBtnGradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                >
+                  {sharingStory ? (
+                    <ActivityIndicator size="small" color="#FFF" />
+                  ) : (
+                    <>
+                      <Ionicons name="logo-instagram" size={17} color="#FFF" />
+                      <Text style={styles.storyShareBtnText}>
+                        Story Export
+                      </Text>
+                    </>
+                  )}
+                </LinearGradient>
+              </TouchableOpacity>
+
+              {/* Done Button */}
+              <TouchableOpacity
+                onPress={onClose}
+                style={[styles.doneButton, { backgroundColor: primaryColor }]}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.doneButtonText}>Done</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </View>
+
+      {/* Hidden Off-Screen Branded Story Card for Clean Instagram / WhatsApp Export */}
+      <View
+        style={{
+          position: "absolute",
+          top: -9999,
+          left: -9999,
+          opacity: 0,
+        }}
+        pointerEvents="none"
+      >
+        <View
+          ref={storyCardRef}
+          collapsable={false}
+          style={styles.offscreenStoryCard}
+        >
+          <LinearGradient
+            colors={["#12141A", "#1F232E", "#151820"]}
+            style={StyleSheet.absoluteFill}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+          />
+
+          {/* Top Brand Bar */}
+          <View style={styles.storyHeader}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <LinearGradient
+                colors={["#9747FF", "#67C694"]}
+                style={styles.storyLogoBadge}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+              >
+                <MaterialCommunityIcons name="lightning-bolt" size={16} color="#FFF" />
+              </LinearGradient>
+              <Text style={styles.storyBrandTitle}>INESS FITNESS</Text>
+            </View>
+            <View style={styles.storyTypePill}>
+              <Text style={styles.storyTypePillText}>AI {typeTitle.toUpperCase()}</Text>
+            </View>
+          </View>
+
+          {/* Center Score Ring */}
+          <View style={styles.storyScoreContainer}>
+            <View
+              style={[
+                styles.storyScoreCircle,
+                { borderColor: primaryColor },
+              ]}
             >
-              <Text style={styles.doneButtonText}>Done</Text>
-            </TouchableOpacity>
+              <Text style={[styles.storyScoreNumber, { color: primaryColor }]}>
+                {data.score}
+              </Text>
+              <Text style={styles.storyScoreLabel}>HEALTH SCORE</Text>
+            </View>
+
+            <View style={[styles.storyBadgePill, { backgroundColor: `${primaryColor}30` }]}>
+              <Text style={[styles.storyBadgePillText, { color: primaryColor }]}>
+                {data.scoreBadge}
+              </Text>
+            </View>
+          </View>
+
+          {/* Headline */}
+          <Text style={styles.storyHeadlineText} numberOfLines={3}>
+            "{data.headline}"
+          </Text>
+
+          {/* Key Bullet */}
+          {data.keyObservations && data.keyObservations[0] && (
+            <View style={styles.storyObservationBox}>
+              <Ionicons name="sparkles" size={14} color="#FFD700" style={{ marginTop: 2 }} />
+              <Text style={styles.storyObservationText} numberOfLines={3}>
+                {data.keyObservations[0]}
+              </Text>
+            </View>
+          )}
+
+          {/* Coach Advice */}
+          {data.coachEncouragement && (
+            <View style={styles.storyCoachBox}>
+              <Text style={styles.storyCoachTitle}>COACH TAKEAWAY</Text>
+              <Text style={styles.storyCoachText} numberOfLines={2}>
+                "{data.coachEncouragement}"
+              </Text>
+            </View>
+          )}
+
+          {/* Story Footer */}
+          <View style={styles.storyFooter}>
+            <Text style={styles.storyDateText}>
+              {dayjs().format("D MMMM YYYY")} • Verified by Iness AI
+            </Text>
+            <Text style={styles.storyWatermark}>
+              @iness.fitness • Transform Every Day
+            </Text>
           </View>
         </View>
       </View>
@@ -554,28 +834,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 20,
-    paddingVertical: 10,
+    paddingVertical: 12,
   },
   headerLeft: {
     flexDirection: "row",
     alignItems: "center",
     flex: 1,
+    marginRight: 10,
   },
   aiIconBadge: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
     marginRight: 12,
   },
   headerTitle: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: "700",
-  },
-  headerSubtitle: {
-    fontSize: 12,
-    marginTop: 2,
   },
   aiPill: {
     paddingHorizontal: 6,
@@ -583,10 +860,27 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   aiPillText: {
-    color: "#FFFFFF",
     fontSize: 9,
     fontWeight: "800",
+    color: "#FFFFFF",
     letterSpacing: 0.5,
+  },
+  headerSubtitle: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  historyHeaderBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  historyHeaderBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
   },
   closeButton: {
     width: 34,
@@ -599,10 +893,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     marginHorizontal: 20,
-    marginTop: 4,
-    marginBottom: 10,
-    paddingVertical: 7,
+    marginBottom: 12,
     paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 10,
   },
   quotaText: {
@@ -616,26 +909,25 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     padding: 16,
     borderWidth: 1,
-    marginTop: 4,
     marginBottom: 14,
   },
   scoreRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 10,
+    marginBottom: 12,
   },
   scoreCircle: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
-    borderWidth: 2.5,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    borderWidth: 3,
     alignItems: "center",
     justifyContent: "center",
   },
   scoreValue: {
     fontSize: 22,
     fontWeight: "800",
-    lineHeight: 24,
+    lineHeight: 26,
   },
   scoreLabel: {
     fontSize: 10,
@@ -661,36 +953,35 @@ const styles = StyleSheet.create({
   summaryText: {
     fontSize: 13,
     lineHeight: 18,
-    marginTop: 4,
   },
   metricsGrid: {
     flexDirection: "row",
-    borderRadius: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
+    borderRadius: 14,
     borderWidth: 1,
+    paddingVertical: 12,
     marginBottom: 18,
+    justifyContent: "space-around",
     alignItems: "center",
   },
   metricItem: {
-    flex: 1,
     alignItems: "center",
+    flex: 1,
+  },
+  metricVal: {
+    fontSize: 17,
+    fontWeight: "800",
+  },
+  metricLbl: {
+    fontSize: 11,
+    marginTop: 2,
   },
   metricDivider: {
     width: 1,
-    height: 28,
+    height: 24,
     backgroundColor: "rgba(150, 150, 150, 0.2)",
   },
-  metricItemLabel: {
-    fontSize: 11,
-    marginBottom: 3,
-  },
-  metricItemValue: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
   section: {
-    marginBottom: 16,
+    marginBottom: 18,
   },
   sectionHeader: {
     flexDirection: "row",
@@ -702,14 +993,14 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   cardBox: {
-    borderRadius: 16,
+    borderRadius: 14,
     padding: 14,
     borderWidth: 1,
   },
   bulletRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    marginBottom: 10,
+    marginBottom: 8,
   },
   bulletDot: {
     width: 6,
@@ -719,9 +1010,9 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   bulletText: {
-    flex: 1,
     fontSize: 13,
     lineHeight: 18,
+    flex: 1,
   },
   healthImpactText: {
     fontSize: 13,
@@ -730,35 +1021,33 @@ const styles = StyleSheet.create({
   tipCard: {
     flexDirection: "row",
     alignItems: "flex-start",
-    borderRadius: 14,
     padding: 12,
+    borderRadius: 12,
     borderWidth: 1,
     marginBottom: 8,
   },
   tipNumberBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
     marginRight: 10,
     marginTop: 1,
   },
   tipNumberText: {
-    fontSize: 13,
-    fontWeight: "700",
+    fontSize: 11,
+    fontWeight: "800",
   },
   tipText: {
-    flex: 1,
     fontSize: 13,
     lineHeight: 18,
+    flex: 1,
   },
   quoteCard: {
-    borderRadius: 16,
+    borderRadius: 14,
     padding: 14,
     borderWidth: 1,
-    borderLeftWidth: 4,
-    marginTop: 4,
     marginBottom: 10,
   },
   quoteHeader: {
@@ -773,25 +1062,195 @@ const styles = StyleSheet.create({
   },
   quoteBody: {
     fontSize: 13,
+    lineHeight: 19,
     fontStyle: "italic",
-    lineHeight: 18,
   },
   footer: {
+    borderTopWidth: 1,
     paddingHorizontal: 20,
     paddingTop: 12,
-    paddingBottom: Platform.OS === "ios" ? 28 : 16,
-    borderTopWidth: 1,
+    paddingBottom: Platform.OS === "ios" ? 34 : 16,
+  },
+  footerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  saveDbBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  saveDbBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  storyShareBtn: {
+    flex: 1,
+    borderRadius: 14,
+    overflow: "hidden",
+  },
+  storyBtnGradient: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+  },
+  storyShareBtnText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#FFF",
   },
   doneButton: {
+    paddingVertical: 12,
+    paddingHorizontal: 18,
     borderRadius: 14,
-    paddingVertical: 14,
     alignItems: "center",
     justifyContent: "center",
   },
   doneButtonText: {
     color: "#FFFFFF",
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: "700",
   },
-});
 
+  // Off-screen Instagram/WhatsApp Story Template
+  offscreenStoryCard: {
+    width: 360,
+    height: 640,
+    borderRadius: 24,
+    padding: 24,
+    justifyContent: "space-between",
+    backgroundColor: "#12141A",
+    overflow: "hidden",
+  },
+  storyHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  storyLogoBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  storyBrandTitle: {
+    color: "#FFF",
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: 1,
+  },
+  storyTypePill: {
+    backgroundColor: "rgba(255,255,255,0.12)",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  storyTypePillText: {
+    color: "#FFF",
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+  },
+  storyScoreContainer: {
+    alignItems: "center",
+    marginVertical: 16,
+  },
+  storyScoreCircle: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    borderWidth: 4,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.4)",
+    marginBottom: 10,
+  },
+  storyScoreNumber: {
+    fontSize: 34,
+    fontWeight: "900",
+  },
+  storyScoreLabel: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 8.5,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+  },
+  storyBadgePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  storyBadgePillText: {
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+  },
+  storyHeadlineText: {
+    color: "#FFF",
+    fontSize: 17,
+    fontWeight: "700",
+    textAlign: "center",
+    lineHeight: 24,
+    marginBottom: 12,
+  },
+  storyObservationBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    backgroundColor: "rgba(255,255,255,0.06)",
+    padding: 12,
+    borderRadius: 14,
+    marginBottom: 10,
+  },
+  storyObservationText: {
+    color: "rgba(255,255,255,0.9)",
+    fontSize: 12,
+    lineHeight: 17,
+    flex: 1,
+  },
+  storyCoachBox: {
+    backgroundColor: "rgba(151,71,255,0.14)",
+    borderColor: "rgba(151,71,255,0.3)",
+    borderWidth: 1,
+    padding: 12,
+    borderRadius: 14,
+    marginBottom: 12,
+  },
+  storyCoachTitle: {
+    color: "#9747FF",
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+    marginBottom: 4,
+  },
+  storyCoachText: {
+    color: "#FFF",
+    fontSize: 12,
+    fontStyle: "italic",
+    lineHeight: 16,
+  },
+  storyFooter: {
+    alignItems: "center",
+    gap: 3,
+  },
+  storyDateText: {
+    color: "rgba(255,255,255,0.5)",
+    fontSize: 11,
+    fontWeight: "500",
+  },
+  storyWatermark: {
+    color: "rgba(255,255,255,0.35)",
+    fontSize: 10,
+    fontWeight: "600",
+  },
+});
