@@ -689,7 +689,7 @@ const CommunityPosts = ({
   const [achievementPosting, setAchievementPosting] = useState(false);
   const [feedSearchQuery, setFeedSearchQuery] = useState("");
   const [open, setOpen] = useState(false);
-  const [sharePreviewVisible, setSharePreviewVisible] = useState(false);
+  const [sharingPostId, setSharingPostId] = useState<string | null>(null);
   const [shareImageUrl, setShareImageUrl] = useState<string | null>(null);
   const [sharePostText, setSharePostText] = useState<string>("");
   const [sharePostItem, setSharePostItem] = useState<any>(null);
@@ -1556,14 +1556,37 @@ const CommunityPosts = ({
     }
   };
 
-  const handleShareFromPreview = async (platform?: "instagram" | "whatsapp") => {
+  const handleSharePost = async (post: any) => {
+    if (sharingPostId) return;
+    setSharingPostId(post._id);
     try {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      void communityService
+        .trackEngagement({
+          targetType: "post",
+          targetId: post._id,
+          kind: "share",
+          source: "community_feed",
+        })
+        .catch(() => undefined);
+
+      setSharePostItem(post);
+      setShareImageUrl(
+        post.media && post.media.length > 0
+          ? post.mediaType === "video"
+            ? post.thumbnailUrl || post.media[0]
+            : post.media[0]
+          : null
+      );
+      setSharePostText(post.text || "");
+
+      // Allow react state to render into offscreen view
+      await new Promise((resolve) => setTimeout(resolve, 200));
+
       if (!sharePreviewRef.current) {
-        Alert.alert("Error", "Unable to capture card. Please try again.");
+        Alert.alert("Error", "Unable to capture story card. Please try again.");
         return;
       }
-
-      await new Promise(resolve => setTimeout(resolve, 300));
 
       const uri = await captureRef(sharePreviewRef.current, {
         format: "png",
@@ -1577,16 +1600,14 @@ const CommunityPosts = ({
       }
 
       const instagramHandle = "https://www.instagram.com/iness_wellness360_app";
-      const shareText = sharePostText 
-        ? `🔥 ${sharePostText}\n\n💪 Track daily wins with Iness: ${instagramHandle}`
+      const shareText = post.text
+        ? `🔥 ${post.text}\n\n💪 Track daily wins with Iness: ${instagramHandle}`
         : `🔥 Celebrating wellness on Iness!\n\n💪 Follow us: ${instagramHandle}`;
-
-      setSharePreviewVisible(false);
 
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(uri, {
           mimeType: "image/png",
-          dialogTitle: platform === "whatsapp" ? "Share to WhatsApp Status" : "Share to Instagram Story",
+          dialogTitle: "Share to Instagram Stories or WhatsApp",
           UTI: "public.png",
         });
       } else {
@@ -1599,20 +1620,8 @@ const CommunityPosts = ({
     } catch (error: any) {
       console.error("Error capturing and sharing:", error);
       Alert.alert("Error", "Failed to share story card. Please try again.");
-      setSharePreviewVisible(false);
-    }
-  };
-
-  const handleSharePost = async (post: any) => {
-    try {
-      void communityService.trackEngagement({ targetType: "post", targetId: post._id, kind: "share", source: "community_feed" }).catch(() => undefined);
-      setSharePostItem(post);
-      setShareImageUrl(post.media && post.media.length > 0 ? post.media[0] : null);
-      setSharePostText(post.text || "");
-      setSharePreviewVisible(true);
-    } catch (error: any) {
-      console.error("Error sharing post:", error);
-      Alert.alert("Error", "Failed to prepare story card.");
+    } finally {
+      setSharingPostId(null);
     }
   };
 
@@ -2424,9 +2433,14 @@ const CommunityPosts = ({
           <TouchableOpacity 
             onPress={() => handleSharePost(item)}
             style={styles.actionButton}
-            disabled={item.sharingEnabled === false}
+            disabled={item.sharingEnabled === false || sharingPostId === item._id}
+            accessibilityLabel="Share Story"
           >
-            <Ionicons name="paper-plane-outline" size={26} color={item.sharingEnabled === false ? theme.colors.textMuted : (isDark ? theme.colors.textWhite : theme.colors.text)} />
+            {sharingPostId === item._id ? (
+              <ActivityIndicator size="small" color={theme.colors.secondPrimary} />
+            ) : (
+              <Ionicons name="paper-plane-outline" size={26} color={item.sharingEnabled === false ? theme.colors.textMuted : (isDark ? theme.colors.textWhite : theme.colors.text)} />
+            )}
           </TouchableOpacity>
         </View>
         <TouchableOpacity style={styles.actionButton} onPress={() => item.savedByUser ? void handleSavePost(item) : setSaveTarget(item)}>
@@ -3128,196 +3142,160 @@ const CommunityPosts = ({
         </View>
       </Modal>
 
-      {/* Share Preview Modal with Logo and Instagram Handle Overlay */}
-      {/* Branded Instagram Story / WhatsApp Status Export Modal */}
-      <Modal
-        visible={sharePreviewVisible}
-        transparent={true}
-        animationType="fade"
-        onRequestClose={() => setSharePreviewVisible(false)}
+      {/* Hidden Off-Screen Story Card for Feed Sharing */}
+      <View
+        style={{
+          position: "absolute",
+          top: -9999,
+          left: -9999,
+        }}
+        pointerEvents="none"
       >
-        <View style={styles.shareModalOverlay}>
-          <View style={styles.shareModalContainer}>
-            <View style={styles.shareModalHeaderRow}>
-              <View>
-                <Text style={styles.shareModalTitle}>Export Story Card</Text>
-                <Text style={styles.shareModalSubtitle}>
-                  Formatted for Instagram Stories & WhatsApp status
-                </Text>
-              </View>
-              <TouchableOpacity onPress={() => setSharePreviewVisible(false)} style={{ padding: 4 }}>
-                <Ionicons name="close" size={22} color={theme.colors.text} />
-              </TouchableOpacity>
-            </View>
-            
-            {/* The 9:16 / 4:5 Branded Story Graphic Card */}
-            <View 
-              ref={sharePreviewRef}
-              collapsable={false}
-              style={styles.sharePreviewContainer}
+        <View 
+          ref={sharePreviewRef}
+          collapsable={false}
+          style={styles.sharePreviewContainer}
+        >
+          {shareImageUrl ? (
+            <ImageBackground
+              source={{ uri: shareImageUrl }}
+              style={styles.shareImageBackground}
+              resizeMode="cover"
             >
-              {shareImageUrl ? (
-                <ImageBackground
-                  source={{ uri: shareImageUrl }}
-                  style={styles.shareImageBackground}
-                  resizeMode="cover"
-                >
-                  <View style={styles.storyCardTopBar}>
-                    <View style={styles.storyBrandPill}>
-                      <Image
-                        source={require("@/assets/images/logowithoutbackground.png")}
-                        style={styles.storyBrandLogo}
-                        resizeMode="contain"
-                      />
-                      <Text style={styles.storyBrandName}>INESS 360</Text>
-                    </View>
-                    <View style={styles.storyStreakPill}>
-                      <Ionicons name="flame" size={13} color="#FF7A00" />
-                      <Text style={styles.storyStreakText}>
-                        {sharePostItem?.metadata?.streak || 7}d Streak
-                      </Text>
-                    </View>
-                  </View>
+              <View style={styles.storyCardTopBar}>
+                <View style={styles.storyBrandPill}>
+                  <Image
+                    source={require("@/assets/images/logowithoutbackground.png")}
+                    style={styles.storyBrandLogo}
+                    resizeMode="contain"
+                  />
+                  <Text style={styles.storyBrandName}>INESS 360</Text>
+                </View>
+                <View style={styles.storyStreakPill}>
+                  <Ionicons name="flame" size={13} color="#FF7A00" />
+                  <Text style={styles.storyStreakText}>
+                    {sharePostItem?.metadata?.streak || 7}d Streak
+                  </Text>
+                </View>
+              </View>
 
-                  <View style={styles.storyBottomOverlay}>
-                    <View style={styles.storyAuthorRow}>
-                      <View style={styles.storyAuthorAvatar}>
-                        {sharePostItem?.createdBy?.profilePic ? (
-                          <ExpoImage
-                            source={{ uri: sharePostItem.createdBy.profilePic }}
-                            style={styles.storyAuthorAvatarImg}
-                            contentFit="cover"
-                            allowDownscaling
-                            cachePolicy="memory-disk"
-                          />
-                        ) : (
-                          <Ionicons name="person" size={16} color="#FFF" />
-                        )}
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.storyAuthorName}>
-                          {sharePostItem?.createdBy?.name || "Iness Athlete"}
-                        </Text>
-                        <Text style={styles.storyWinSubtext}>
-                          Community Milestone
-                        </Text>
-                      </View>
-                    </View>
-                    {sharePostText ? (
-                      <Text numberOfLines={3} style={styles.storyCaptionText}>
-                        "{sharePostText}"
-                      </Text>
-                    ) : null}
-                    <View style={styles.storyFooterRow}>
-                      <Text style={styles.storyHandleText}>@iness_wellness360_app</Text>
-                      <Text style={styles.storyAppTag}>Transform Daily</Text>
-                    </View>
-                  </View>
-                </ImageBackground>
-              ) : (
-                <View style={styles.storyGraphicCard}>
-                  <View style={styles.storyCardTopBar}>
-                    <View style={styles.storyBrandPill}>
-                      <Image
-                        source={require("@/assets/images/logowithoutbackground.png")}
-                        style={styles.storyBrandLogo}
-                        resizeMode="contain"
+              <View style={styles.storyBottomOverlay}>
+                <View style={styles.storyAuthorRow}>
+                  <View style={styles.storyAuthorAvatar}>
+                    {sharePostItem?.createdBy?.profilePic ? (
+                      <ExpoImage
+                        source={{ uri: sharePostItem.createdBy.profilePic }}
+                        style={styles.storyAuthorAvatarImg}
+                        contentFit="cover"
+                        allowDownscaling
+                        cachePolicy="memory-disk"
                       />
-                      <Text style={styles.storyBrandName}>INESS 360</Text>
-                    </View>
-                    <View style={styles.storyStreakPill}>
-                      <Ionicons name="flame" size={13} color="#FF7A00" />
-                      <Text style={styles.storyStreakText}>
-                        {sharePostItem?.metadata?.streak || 7}d Streak
-                      </Text>
-                    </View>
+                    ) : (
+                      <Ionicons name="person" size={16} color="#FFF" />
+                    )}
                   </View>
-
-                  <View style={styles.storyGraphicCenter}>
-                    <View style={styles.storyTrophyCircle}>
-                      <Ionicons
-                        name={
-                          sharePostItem?.metadata?.metric === "water"
-                            ? "water"
-                            : sharePostItem?.metadata?.metric === "steps"
-                            ? "footsteps"
-                            : "trophy"
-                        }
-                        size={36}
-                        color="#FFD700"
-                      />
-                    </View>
-                    <Text style={styles.storyGraphicBadge}>
-                      {sharePostItem?.metadata?.badge || "DAILY MILESTONE"}
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.storyAuthorName}>
+                      {sharePostItem?.createdBy?.name || "Iness Athlete"}
                     </Text>
-                    {sharePostItem?.metadata?.value ? (
-                      <View style={{ alignItems: "center", marginVertical: 4 }}>
-                        <Text style={styles.storyBigStat}>
-                          {sharePostItem.metadata.value}
-                        </Text>
-                        <Text style={styles.storyStatUnit}>
-                          {sharePostItem.metadata.unit || "completed"}
-                        </Text>
-                      </View>
-                    ) : null}
-                    <Text style={styles.storyGraphicQuote} numberOfLines={4}>
-                      {sharePostText || "Consistent daily action creates unstoppable momentum. Never miss a win with Iness!"}
+                    <Text style={styles.storyWinSubtext}>
+                      Community Milestone
                     </Text>
-                  </View>
-
-                  <View style={styles.storyGraphicBottom}>
-                    <View style={styles.storyAuthorRow}>
-                      <View style={styles.storyAuthorAvatar}>
-                        {sharePostItem?.createdBy?.profilePic ? (
-                          <ExpoImage
-                            source={{ uri: sharePostItem.createdBy.profilePic }}
-                            style={styles.storyAuthorAvatarImg}
-                            contentFit="cover"
-                            allowDownscaling
-                            cachePolicy="memory-disk"
-                          />
-                        ) : (
-                          <Ionicons name="person" size={16} color="#FFF" />
-                        )}
-                      </View>
-                      <View>
-                        <Text style={styles.storyAuthorName}>
-                          {sharePostItem?.createdBy?.name || "Iness Athlete"}
-                        </Text>
-                        <Text style={styles.storyWinSubtext}>Community Leaderboard</Text>
-                      </View>
-                    </View>
-                    <View style={styles.storyFooterRow}>
-                      <Text style={styles.storyHandleText}>@iness_wellness360_app</Text>
-                      <Text style={styles.storyAppTag}>Join Community</Text>
-                    </View>
                   </View>
                 </View>
-              )}
-            </View>
+                {sharePostText ? (
+                  <Text numberOfLines={3} style={styles.storyCaptionText}>
+                    "{sharePostText}"
+                  </Text>
+                ) : null}
+                <View style={styles.storyFooterRow}>
+                  <Text style={styles.storyHandleText}>@iness_wellness360_app</Text>
+                  <Text style={styles.storyAppTag}>Transform Daily</Text>
+                </View>
+              </View>
+            </ImageBackground>
+          ) : (
+            <View style={styles.storyGraphicCard}>
+              <View style={styles.storyCardTopBar}>
+                <View style={styles.storyBrandPill}>
+                  <Image
+                    source={require("@/assets/images/logowithoutbackground.png")}
+                    style={styles.storyBrandLogo}
+                    resizeMode="contain"
+                  />
+                  <Text style={styles.storyBrandName}>INESS 360</Text>
+                </View>
+                <View style={styles.storyStreakPill}>
+                  <Ionicons name="flame" size={13} color="#FF7A00" />
+                  <Text style={styles.storyStreakText}>
+                    {sharePostItem?.metadata?.streak || 7}d Streak
+                  </Text>
+                </View>
+              </View>
 
-            {/* Quick 1-Tap Export Buttons */}
-            <View style={styles.shareActionGrid}>
-              <TouchableOpacity
-                style={styles.storyInstagramBtn}
-                activeOpacity={0.85}
-                onPress={() => handleShareFromPreview("instagram")}
-              >
-                <Ionicons name="logo-instagram" size={18} color="#FFFFFF" />
-                <Text style={styles.storyActionBtnText}>Instagram Story</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.storyWhatsAppBtn}
-                activeOpacity={0.85}
-                onPress={() => handleShareFromPreview("whatsapp")}
-              >
-                <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
-                <Text style={styles.storyActionBtnText}>WhatsApp Status</Text>
-              </TouchableOpacity>
+              <View style={styles.storyGraphicCenter}>
+                <View style={styles.storyTrophyCircle}>
+                  <Ionicons
+                    name={
+                      sharePostItem?.metadata?.metric === "water"
+                        ? "water"
+                        : sharePostItem?.metadata?.metric === "steps"
+                        ? "footsteps"
+                        : "trophy"
+                    }
+                    size={36}
+                    color="#FFD700"
+                  />
+                </View>
+                <Text style={styles.storyGraphicBadge}>
+                  {sharePostItem?.metadata?.badge || "DAILY MILESTONE"}
+                </Text>
+                {sharePostItem?.metadata?.value ? (
+                  <View style={{ alignItems: "center", marginVertical: 4 }}>
+                    <Text style={styles.storyBigStat}>
+                      {sharePostItem.metadata.value}
+                    </Text>
+                    <Text style={styles.storyStatUnit}>
+                      {sharePostItem.metadata.unit || "completed"}
+                    </Text>
+                  </View>
+                ) : null}
+                <Text style={styles.storyGraphicQuote} numberOfLines={4}>
+                  {sharePostText || "Consistent daily action creates unstoppable momentum. Never miss a win with Iness!"}
+                </Text>
+              </View>
+
+              <View style={styles.storyGraphicBottom}>
+                <View style={styles.storyAuthorRow}>
+                  <View style={styles.storyAuthorAvatar}>
+                    {sharePostItem?.createdBy?.profilePic ? (
+                      <ExpoImage
+                        source={{ uri: sharePostItem.createdBy.profilePic }}
+                        style={styles.storyAuthorAvatarImg}
+                        contentFit="cover"
+                        allowDownscaling
+                        cachePolicy="memory-disk"
+                      />
+                    ) : (
+                      <Ionicons name="person" size={16} color="#FFF" />
+                    )}
+                  </View>
+                  <View>
+                    <Text style={styles.storyAuthorName}>
+                      {sharePostItem?.createdBy?.name || "Iness Athlete"}
+                    </Text>
+                    <Text style={styles.storyWinSubtext}>Community Leaderboard</Text>
+                  </View>
+                </View>
+                <View style={styles.storyFooterRow}>
+                  <Text style={styles.storyHandleText}>@iness_wellness360_app</Text>
+                  <Text style={styles.storyAppTag}>Join Community</Text>
+                </View>
+              </View>
             </View>
-          </View>
+          )}
         </View>
-      </Modal>
+      </View>
     </KeyboardAvoidingView>
   );
 };

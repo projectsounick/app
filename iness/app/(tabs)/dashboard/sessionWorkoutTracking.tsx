@@ -558,28 +558,6 @@ export default function SessionWorkoutTrackingScreen() {
                       : "Not Started"}
                   </Text>
                 </View>
-
-                {isFullyCompleted && (
-                  <TouchableOpacity
-                    onPress={handleShareWorkoutStory}
-                    disabled={sharingStory}
-                    activeOpacity={0.8}
-                    style={[
-                      styles.shareStoryPill,
-                      {
-                        backgroundColor: isDark ? "rgba(151, 71, 255, 0.2)" : "#F3EDFF",
-                        borderColor: isDark ? "rgba(151, 71, 255, 0.4)" : "#D1B3FF",
-                      },
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel="Share Story"
-                  >
-                    <Ionicons name="share-social-outline" size={13} color={theme.colors.secondPrimary} style={{ marginRight: 4 }} />
-                    <Text style={{ fontSize: 11, fontWeight: "700", color: theme.colors.secondPrimary }}>
-                      Share Story
-                    </Text>
-                  </TouchableOpacity>
-                )}
               </View>
             </View>
 

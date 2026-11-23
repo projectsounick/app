@@ -22,9 +22,6 @@ import {
 } from "../../services/mealLog.service";
 import MealLogFlowModal from "../../Modals/MealLogFlowModal";
 import MealMaintenanceBottomSheet from "../../Modals/MealMaintenanceBottomSheet";
-import HealthAiAnalysisModal, { HealthAiAnalysisData } from "../../Modals/HealthAiAnalysisModal";
-import HealthAiHistoryModal from "../../Modals/HealthAiHistoryModal";
-import { trackService } from "../../services/track.service";
 import * as Haptics from "expo-haptics";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import eventBus from "@/event";
@@ -118,11 +115,6 @@ const MealTrackingCard = memo(function MealTrackingCard() {
   const [isCollapsed, setIsCollapsed] = useState<boolean>(true);
   const pollingRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // AI Meal Analysis States
-  const [aiMealModalVisible, setAiMealModalVisible] = useState<boolean>(false);
-  const [aiMealHistoryVisible, setAiMealHistoryVisible] = useState<boolean>(false);
-  const [aiMealData, setAiMealData] = useState<HealthAiAnalysisData | null>(null);
-  const [aiMealLoading, setAiMealLoading] = useState<boolean>(false);
   const mealCardStoryRef = useRef<View>(null);
   const [sharingMealStory, setSharingMealStory] = useState(false);
 
@@ -157,28 +149,6 @@ const MealTrackingCard = memo(function MealTrackingCard() {
       setSharingMealStory(false);
     }
   }, [sharingMealStory]);
-
-  const handleRequestMealAiAnalysis = useCallback(async () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    setAiMealLoading(true);
-    try {
-      const res = await trackService.getHealthAiAnalysis({ type: "meal" });
-      if (res && res.success && res.data) {
-        setAiMealData(res.data);
-        setAiMealModalVisible(true);
-      } else {
-        Alert.alert(
-          "AI Nutrition Analysis",
-          res?.message || "Could not generate meal analysis. Please log some meals first!"
-        );
-      }
-    } catch (err: any) {
-      console.warn("handleRequestMealAiAnalysis error:", err);
-      Alert.alert("Analysis Error", "Failed to analyze meals. Please try again.");
-    } finally {
-      setAiMealLoading(false);
-    }
-  }, []);
 
   const stopPolling = useCallback(() => {
     if (pollingRef.current) {
@@ -710,114 +680,6 @@ const MealTrackingCard = memo(function MealTrackingCard() {
             />
           </View>
 
-          {/* AI NUTRITION & DIET INSIGHTS BANNER (HIGH-VIBE CTA + HISTORY) */}
-          {!isCollapsed && (
-            <View
-              style={{
-                backgroundColor: isDark ? "rgba(16, 185, 129, 0.1)" : "rgba(16, 185, 129, 0.08)",
-                borderColor: isDark ? "rgba(16, 185, 129, 0.3)" : "rgba(16, 185, 129, 0.22)",
-                borderWidth: 1.5,
-                borderRadius: 16,
-                padding: 14,
-                marginVertical: 8,
-              }}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1, marginRight: 8 }}>
-                  <View
-                    style={{
-                      width: 38,
-                      height: 38,
-                      borderRadius: 12,
-                      backgroundColor: "#10B981",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <MaterialCommunityIcons name="creation" size={20} color="#FFF" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                      <Text style={{ fontSize: 14, fontWeight: "700", color: theme.colors.text }}>
-                        AI Nutrition Analysis
-                      </Text>
-                      <View style={{ backgroundColor: "#10B981", paddingHorizontal: 5, paddingVertical: 1.5, borderRadius: 5 }}>
-                        <Text style={{ fontSize: 8.5, fontWeight: "800", color: "#FFF" }}>COACH</Text>
-                      </View>
-                    </View>
-                    <Text style={{ fontSize: 11.5, color: theme.colors.textSecondary, marginTop: 1 }}>
-                      Macros, diet quality & metabolic score
-                    </Text>
-                  </View>
-                </View>
-              </View>
-
-              {/* Action Buttons Row */}
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.08)" }}>
-                {/* History Button */}
-                <TouchableOpacity
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                    setAiMealHistoryVisible(true);
-                  }}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 5,
-                    paddingHorizontal: 10,
-                    paddingVertical: 7,
-                    borderRadius: 10,
-                    backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.05)",
-                    borderWidth: 1,
-                    borderColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.08)",
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="time-outline" size={14} color="#10B981" />
-                  <Text style={{ fontSize: 11.5, fontWeight: "700", color: "#10B981" }}>History</Text>
-                </TouchableOpacity>
-
-                {/* Primary CTA Button */}
-                <TouchableOpacity
-                  onPress={handleRequestMealAiAnalysis}
-                  disabled={aiMealLoading}
-                  activeOpacity={0.85}
-                  style={{
-                    borderRadius: 10,
-                    overflow: "hidden",
-                    shadowColor: "#10B981",
-                    shadowOffset: { width: 0, height: 2 },
-                    shadowOpacity: 0.25,
-                    shadowRadius: 4,
-                    elevation: 2,
-                  }}
-                >
-                  <LinearGradient
-                    colors={["#10B981", "#059669"]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 6,
-                      paddingHorizontal: 14,
-                      paddingVertical: 7.5,
-                    }}
-                  >
-                    {aiMealLoading ? (
-                      <ActivityIndicator size="small" color="#FFF" />
-                    ) : (
-                      <Ionicons name="sparkles" size={13} color="#FFF" />
-                    )}
-                    <Text style={{ fontSize: 12, fontWeight: "700", color: "#FFF" }}>
-                      {aiMealLoading ? "Analyzing..." : "Analyze Diet with AI ✨"}
-                    </Text>
-                  </LinearGradient>
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
-
           {/* BOTTOM CALENDAR HISTORY BUTTON (Only visible when expanded) */}
           {!isCollapsed && (
             <TouchableOpacity
@@ -891,26 +753,6 @@ const MealTrackingCard = memo(function MealTrackingCard() {
       <MealMaintenanceBottomSheet
         visible={maintenanceVisible}
         onClose={() => setMaintenanceVisible(false)}
-      />
-
-      {/* AI MEAL ANALYSIS MODAL */}
-      <HealthAiAnalysisModal
-        visible={aiMealModalVisible}
-        onClose={() => setAiMealModalVisible(false)}
-        type="meal"
-        data={aiMealData}
-        onOpenHistory={() => setAiMealHistoryVisible(true)}
-      />
-
-      {/* AI MEAL HISTORY MODAL */}
-      <HealthAiHistoryModal
-        visible={aiMealHistoryVisible}
-        onClose={() => setAiMealHistoryVisible(false)}
-        initialType="meal"
-        onSelectAnalysis={(analysis) => {
-          setAiMealData(analysis);
-          setAiMealModalVisible(true);
-        }}
       />
 
       {/* Hidden Off-Screen Story Card for Nutrition Sharing */}

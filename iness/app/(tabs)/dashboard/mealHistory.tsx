@@ -12,6 +12,8 @@ import {
   Modal,
   ScrollView,
   Platform,
+  LayoutAnimation,
+  Share,
 } from "react-native";
 import { Image as ExpoImage } from "expo-image";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -244,6 +246,57 @@ export default function MealHistoryScreen() {
 
   const mealStoryCardRef = useRef<View>(null);
   const [sharingMealStory, setSharingMealStory] = useState(false);
+
+  // Single Meal Expand, Modal, and Story Sharing states
+  const [expandedMealIds, setExpandedMealIds] = useState<Record<string, boolean>>({});
+  const [selectedMealForStory, setSelectedMealForStory] = useState<MealLogItem | null>(null);
+  const [selectedMealForDetail, setSelectedMealForDetail] = useState<MealLogItem | null>(null);
+  const [sharingSingleMealStory, setSharingSingleMealStory] = useState(false);
+  const singleMealStoryCardRef = useRef<View>(null);
+
+  const toggleExpandMeal = useCallback((mealId: string) => {
+    try {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    } catch {}
+    setExpandedMealIds((prev) => ({
+      ...prev,
+      [mealId]: !prev[mealId],
+    }));
+  }, []);
+
+  const handleShareSingleMealStory = async (meal: MealLogItem) => {
+    if (sharingSingleMealStory) return;
+    setSharingSingleMealStory(true);
+    setSelectedMealForStory(meal);
+    try {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      if (!singleMealStoryCardRef.current) {
+        Alert.alert("Share Error", "Unable to capture meal image.");
+        return;
+      }
+      const uri = await captureRef(singleMealStoryCardRef, {
+        format: "png",
+        quality: 1.0,
+        result: "tmpfile",
+      });
+      const isAvailable = await Sharing.isAvailableAsync();
+      if (!isAvailable) {
+        Alert.alert("Sharing Unavailable", "Sharing is not supported on this device.");
+        return;
+      }
+      await Sharing.shareAsync(uri, {
+        mimeType: "image/png",
+        dialogTitle: `Share ${meal.mealName || "Meal"} Story`,
+        UTI: "public.png",
+      });
+    } catch (err: any) {
+      console.warn("handleShareSingleMealStory error:", err);
+      Alert.alert("Share Failed", err?.message || "Could not share meal story card.");
+    } finally {
+      setSharingSingleMealStory(false);
+    }
+  };
 
   const handleShareMealStory = async () => {
     if (sharingMealStory) return;
@@ -847,135 +900,324 @@ export default function MealHistoryScreen() {
             </Text>
           </View>
         }
-        renderItem={({ item }) => (
-          <View
-            style={[
-              styles.mealCard,
-              {
-                backgroundColor: theme.colors.backgroundCard || theme.colors.backgroundSecondary,
-                borderColor: theme.colors.border,
-              },
-            ]}
-          >
-            <View style={styles.mealCardHeader}>
-              {/* Photo Thumbnail */}
-              {item.imageUrl ? (
-                <TouchableOpacity
-                  style={styles.mealThumbWrapper}
-                  onPress={() =>
-                    setSelectedImageForViewer({
-                      uri: item.imageUrl,
-                      title: item.mealName,
-                    })
-                  }
-                  activeOpacity={0.85}
-                  accessibilityLabel="Tap to view full screen food photo"
-                >
-                  <ExpoImage
-                    source={{ uri: item.imageUrl }}
-                    style={styles.mealThumb}
-                    contentFit="cover"
-                    cachePolicy="memory-disk"
-                    transition={200}
-                  />
-                  <View style={styles.thumbZoomBadge}>
-                    <Ionicons name="expand" size={10} color="#FFF" />
-                  </View>
-                </TouchableOpacity>
-              ) : (
-                <View
-                  style={[
-                    styles.mealThumbPlaceholder,
-                    { backgroundColor: theme.colors.backgroundSecondary },
-                  ]}
-                >
-                  <MaterialCommunityIcons name="food-apple" size={24} color="#9747FF" />
-                </View>
-              )}
+        renderItem={({ item }) => {
+          const isExpanded = !!expandedMealIds[item._id];
+          const isSharingThisMeal = sharingSingleMealStory && selectedMealForStory?._id === item._id;
 
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <View style={styles.mealTitleRow}>
-                  <Text
-                    style={[styles.mealItemName, { color: theme.colors.text }]}
-                    numberOfLines={1}
-                  >
-                    {item.mealName}
-                  </Text>
+          return (
+            <View
+              style={[
+                styles.mealCard,
+                {
+                  backgroundColor: theme.colors.backgroundCard || theme.colors.backgroundSecondary,
+                  borderColor: isExpanded ? (theme.colors.secondPrimary || "#9747FF") : theme.colors.border,
+                },
+              ]}
+            >
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => toggleExpandMeal(item._id)}
+                style={styles.mealCardHeader}
+              >
+                {/* Photo Thumbnail */}
+                {item.imageUrl ? (
                   <TouchableOpacity
-                    onPress={() => handleDeleteMeal(item)}
-                    style={styles.deleteBtn}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    style={styles.mealThumbWrapper}
+                    onPress={() =>
+                      setSelectedImageForViewer({
+                        uri: item.imageUrl,
+                        title: item.mealName,
+                      })
+                    }
+                    activeOpacity={0.85}
+                    accessibilityLabel="Tap to view full screen food photo"
                   >
-                    <Ionicons name="trash-outline" size={16} color="#F44336" />
+                    <ExpoImage
+                      source={{ uri: item.imageUrl }}
+                      style={styles.mealThumb}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                      transition={200}
+                    />
+                    <View style={styles.thumbZoomBadge}>
+                      <Ionicons name="expand" size={10} color="#FFF" />
+                    </View>
                   </TouchableOpacity>
-                </View>
-
-                <View style={styles.mealMetaRow}>
+                ) : (
                   <View
                     style={[
-                      styles.mealTypeTag,
-                      {
-                        backgroundColor: isDark
-                          ? "rgba(151,71,255,0.2)"
-                          : "rgba(151,71,255,0.1)",
-                      },
-                    ]}
-                  >
-                    <Text style={styles.mealTypeTagText}>{item.mealType}</Text>
-                  </View>
-                  <Text style={[styles.mealTimeText, { color: theme.colors.textMuted }]}>
-                    {item.time || "Logged"}
-                  </Text>
-                  <Text style={[styles.mealCalText, { color: theme.colors.text }]}>
-                    • {item.calories} kcal
-                  </Text>
-                </View>
-
-                {/* Macro summary line */}
-                <Text style={[styles.macroSummaryLine, { color: theme.colors.textSecondary }]}>
-                  P: {item.protein}g • C: {item.carbs}g • F: {item.fat}g • Fib: {item.fiber}g
-                </Text>
-
-                {/* Dietary & Allergen Safety Guardrails */}
-                {((item.dietaryTags && item.dietaryTags.length > 0) ||
-                  (item.allergenAlerts && item.allergenAlerts.length > 0)) && (
-                  <View style={styles.historyGuardrailsRow}>
-                    {item.dietaryTags?.map((tag, tIdx) => (
-                      <View key={`diet-${tIdx}`} style={styles.historyDietaryPill}>
-                        <Text style={styles.historyDietaryPillText}>🌱 {tag}</Text>
-                      </View>
-                    ))}
-                    {item.allergenAlerts?.map((alert, aIdx) => (
-                      <View key={`alert-${aIdx}`} style={styles.historyAllergenPill}>
-                        <Ionicons name="warning" size={10} color="#D97706" style={{ marginRight: 3 }} />
-                        <Text style={styles.historyAllergenPillText}>{alert}</Text>
-                      </View>
-                    ))}
-                  </View>
-                )}
-              </View>
-            </View>
-
-            {/* Ingredients pills if any */}
-            {item.ingredients && item.ingredients.length > 0 && (
-              <View style={styles.ingredientsPillsBox}>
-                {item.ingredients.map((ing, i) => (
-                  <View
-                    key={i}
-                    style={[
-                      styles.ingredientPill,
+                      styles.mealThumbPlaceholder,
                       { backgroundColor: theme.colors.backgroundSecondary },
                     ]}
                   >
-                    <Text style={[styles.ingredientPillText, { color: theme.colors.textSecondary }]}>
-                      {ing.name} {ing.quantity ? `(${ing.quantity})` : ""}
+                    <MaterialCommunityIcons name="food-apple" size={24} color="#9747FF" />
+                  </View>
+                )}
+
+                <View style={{ flex: 1, marginLeft: 12 }}>
+                  <View style={styles.mealTitleRow}>
+                    <Text
+                      style={[styles.mealItemName, { color: theme.colors.text }]}
+                      numberOfLines={1}
+                    >
+                      {item.mealName}
+                    </Text>
+
+                    {/* Action buttons: Share Story Icon, Expand Icon, Delete Icon */}
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <TouchableOpacity
+                        onPress={() => handleShareSingleMealStory(item)}
+                        style={styles.mealActionBtn}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        disabled={isSharingThisMeal}
+                        accessibilityLabel="Share meal story"
+                      >
+                        {isSharingThisMeal ? (
+                          <ActivityIndicator size="small" color="#10B981" />
+                        ) : (
+                          <Ionicons name="share-social-outline" size={17} color="#10B981" />
+                        )}
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        onPress={() => toggleExpandMeal(item._id)}
+                        style={styles.mealActionBtn}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        accessibilityLabel={isExpanded ? "Collapse meal details" : "Expand meal details"}
+                      >
+                        <Ionicons
+                          name={isExpanded ? "chevron-up" : "chevron-down"}
+                          size={18}
+                          color={theme.colors.textSecondary}
+                        />
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        onPress={() => handleDeleteMeal(item)}
+                        style={styles.deleteBtn}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        accessibilityLabel="Delete meal"
+                      >
+                        <Ionicons name="trash-outline" size={16} color="#F44336" />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+
+                  <View style={styles.mealMetaRow}>
+                    <View
+                      style={[
+                        styles.mealTypeTag,
+                        {
+                          backgroundColor: isDark
+                            ? "rgba(151,71,255,0.2)"
+                            : "rgba(151,71,255,0.1)",
+                        },
+                      ]}
+                    >
+                      <Text style={styles.mealTypeTagText}>{item.mealType}</Text>
+                    </View>
+                    <Text style={[styles.mealTimeText, { color: theme.colors.textMuted }]}>
+                      {item.time || "Logged"}
+                    </Text>
+                    <Text style={[styles.mealCalText, { color: theme.colors.text }]}>
+                      • {item.calories} kcal
                     </Text>
                   </View>
-                ))}
-              </View>
-            )}
-          </View>
-        )}
+
+                  {/* Macro summary line */}
+                  <Text style={[styles.macroSummaryLine, { color: theme.colors.textSecondary }]}>
+                    P: {item.protein}g • C: {item.carbs}g • F: {item.fat}g • Fib: {item.fiber}g
+                  </Text>
+                </View>
+              </TouchableOpacity>
+
+              {/* Dietary & Allergen Safety Guardrails */}
+              {((item.dietaryTags && item.dietaryTags.length > 0) ||
+                (item.allergenAlerts && item.allergenAlerts.length > 0)) && (
+                <View style={styles.historyGuardrailsRow}>
+                  {item.dietaryTags?.map((tag, tIdx) => (
+                    <View key={`diet-${tIdx}`} style={styles.historyDietaryPill}>
+                      <Text style={styles.historyDietaryPillText}>🌱 {tag}</Text>
+                    </View>
+                  ))}
+                  {item.allergenAlerts?.map((alert, aIdx) => (
+                    <View key={`alert-${aIdx}`} style={styles.historyAllergenPill}>
+                      <Ionicons name="warning" size={10} color="#D97706" style={{ marginRight: 3 }} />
+                      <Text style={styles.historyAllergenPillText}>{alert}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {/* EXPANDED SECTION */}
+              {isExpanded && (
+                <View style={styles.expandedMealDetails}>
+                  {/* Health score row */}
+                  {item.healthScore ? (
+                    <View style={styles.expandedHealthBadgeRow}>
+                      <View style={styles.expandedHealthScoreBadge}>
+                        <Ionicons name="shield-checkmark" size={13} color="#10B981" />
+                        <Text style={styles.expandedHealthScoreText}>
+                          Health Score: {item.healthScore}/10
+                        </Text>
+                      </View>
+                      {item.confidence ? (
+                        <Text style={[styles.expandedConfidenceText, { color: theme.colors.textMuted }]}>
+                          Confidence: {item.confidence}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : null}
+
+                  {/* Detailed 4-Macro Grid */}
+                  <View style={styles.expandedMacroGrid}>
+                    <View style={[styles.expandedMacroCard, { backgroundColor: isDark ? "rgba(151,71,255,0.12)" : "rgba(151,71,255,0.08)", borderColor: "rgba(151,71,255,0.25)" }]}>
+                      <Text style={[styles.expandedMacroValue, { color: "#9747FF" }]}>{item.protein}g</Text>
+                      <Text style={styles.expandedMacroLabel}>Protein</Text>
+                    </View>
+                    <View style={[styles.expandedMacroCard, { backgroundColor: isDark ? "rgba(245,158,11,0.12)" : "rgba(245,158,11,0.08)", borderColor: "rgba(245,158,11,0.25)" }]}>
+                      <Text style={[styles.expandedMacroValue, { color: "#F59E0B" }]}>{item.carbs}g</Text>
+                      <Text style={styles.expandedMacroLabel}>Carbs</Text>
+                    </View>
+                    <View style={[styles.expandedMacroCard, { backgroundColor: isDark ? "rgba(236,72,153,0.12)" : "rgba(236,72,153,0.08)", borderColor: "rgba(236,72,153,0.25)" }]}>
+                      <Text style={[styles.expandedMacroValue, { color: "#EC4899" }]}>{item.fat}g</Text>
+                      <Text style={styles.expandedMacroLabel}>Fat</Text>
+                    </View>
+                    <View style={[styles.expandedMacroCard, { backgroundColor: isDark ? "rgba(16,185,129,0.12)" : "rgba(16,185,129,0.08)", borderColor: "rgba(16,185,129,0.25)" }]}>
+                      <Text style={[styles.expandedMacroValue, { color: "#10B981" }]}>{item.fiber}g</Text>
+                      <Text style={styles.expandedMacroLabel}>Fiber</Text>
+                    </View>
+                  </View>
+
+                  {/* Itemized ingredients breakdown */}
+                  {item.ingredients && item.ingredients.length > 0 && (
+                    <View style={styles.expandedIngredientsBox}>
+                      <Text style={[styles.expandedSectionSubhead, { color: theme.colors.textSecondary }]}>
+                        Ingredients Breakdown:
+                      </Text>
+                      <View style={styles.expandedIngredientsList}>
+                        {item.ingredients.map((ing, i) => (
+                          <View
+                            key={i}
+                            style={[
+                              styles.expandedIngredientRow,
+                              {
+                                backgroundColor: isDark ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.03)",
+                                borderColor: theme.colors.border,
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.expandedIngName, { color: theme.colors.text }]}>
+                              • {ing.name}
+                            </Text>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                              {ing.quantity ? (
+                                <Text style={[styles.expandedIngQty, { color: theme.colors.textMuted }]}>
+                                  {ing.quantity}
+                                </Text>
+                              ) : null}
+                              {ing.calories ? (
+                                <Text style={[styles.expandedIngCal, { color: "#9747FF" }]}>
+                                  {ing.calories} kcal
+                                </Text>
+                              ) : null}
+                            </View>
+                          </View>
+                        ))}
+                      </View>
+                    </View>
+                  )}
+
+                  {/* Notes if any */}
+                  {item.notes ? (
+                    <View style={styles.expandedNotesBox}>
+                      <Text style={[styles.expandedNotesText, { color: theme.colors.textSecondary }]}>
+                        📝 {item.notes}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  {/* Expanded Action Buttons (Share Story & Open Modal) */}
+                  <View style={styles.expandedActionsRow}>
+                    <TouchableOpacity
+                      style={styles.expandedSharePill}
+                      onPress={() => handleShareSingleMealStory(item)}
+                      disabled={isSharingThisMeal}
+                      activeOpacity={0.85}
+                      accessibilityLabel="Share meal story"
+                    >
+                      <LinearGradient
+                        colors={["#10B981", "#059669"]}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={styles.expandedSharePillGrad}
+                      >
+                        {isSharingThisMeal ? (
+                          <ActivityIndicator size="small" color="#FFF" />
+                        ) : (
+                          <Ionicons name="share-social" size={14} color="#FFF" />
+                        )}
+                        <Text style={styles.expandedSharePillText}>
+                          {isSharingThisMeal ? "Preparing..." : "Share Meal Story 📸"}
+                        </Text>
+                      </LinearGradient>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.expandedModalPill,
+                        {
+                          backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.05)",
+                          borderColor: theme.colors.border,
+                        },
+                      ]}
+                      onPress={() => setSelectedMealForDetail(item)}
+                      activeOpacity={0.85}
+                      accessibilityLabel="Open meal details modal"
+                    >
+                      <Ionicons name="open-outline" size={14} color={theme.colors.text} />
+                      <Text style={[styles.expandedModalPillText, { color: theme.colors.text }]}>
+                        Detail View
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
+              {/* Collapsed Ingredients pills if not expanded */}
+              {!isExpanded && item.ingredients && item.ingredients.length > 0 && (
+                <View style={styles.ingredientsPillsBox}>
+                  {item.ingredients.slice(0, 3).map((ing, i) => (
+                    <View
+                      key={i}
+                      style={[
+                        styles.ingredientPill,
+                        { backgroundColor: theme.colors.backgroundSecondary },
+                      ]}
+                    >
+                      <Text style={[styles.ingredientPillText, { color: theme.colors.textSecondary }]}>
+                        {ing.name} {ing.quantity ? `(${ing.quantity})` : ""}
+                      </Text>
+                    </View>
+                  ))}
+                  {item.ingredients.length > 3 && (
+                    <TouchableOpacity
+                      onPress={() => toggleExpandMeal(item._id)}
+                      style={[
+                        styles.ingredientPill,
+                        { backgroundColor: isDark ? "rgba(151,71,255,0.2)" : "rgba(151,71,255,0.1)" },
+                      ]}
+                    >
+                      <Text style={[styles.ingredientPillText, { color: "#9747FF", fontWeight: "700" }]}>
+                        +{item.ingredients.length - 3} more
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
+            </View>
+          );
+        }}
         ListEmptyComponent={
           loading ? (
             <View style={styles.emptyBox}>
@@ -1409,6 +1651,213 @@ export default function MealHistoryScreen() {
         </View>
       </Modal>
 
+      {/* 🍲 MEAL DETAIL MODAL */}
+      <Modal
+        visible={!!selectedMealForDetail}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setSelectedMealForDetail(null)}
+      >
+        <TouchableOpacity
+          style={styles.calendarModalOverlay}
+          activeOpacity={1}
+          onPress={() => setSelectedMealForDetail(null)}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            style={[
+              styles.mealDetailModalCard,
+              {
+                backgroundColor: theme.colors.background,
+                borderColor: theme.colors.border,
+                paddingBottom: Math.max(insets.bottom, 20) + 12,
+              },
+            ]}
+          >
+            <View style={styles.modalDragHandle} />
+
+            {/* Modal Header */}
+            <View style={styles.mealDetailModalHeader}>
+              <View style={{ flex: 1, marginRight: 10 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Text style={[styles.mealDetailModalTitle, { color: theme.colors.text }]} numberOfLines={1}>
+                    {selectedMealForDetail?.mealName || "Meal Details"}
+                  </Text>
+                  <View style={[styles.mealTypeTag, { backgroundColor: isDark ? "rgba(151,71,255,0.2)" : "rgba(151,71,255,0.1)" }]}>
+                    <Text style={styles.mealTypeTagText}>{selectedMealForDetail?.mealType}</Text>
+                  </View>
+                </View>
+                <Text style={[styles.mealDetailModalSub, { color: theme.colors.textSecondary }]}>
+                  {selectedMealForDetail?.time || "Logged"} • {selectedMealForDetail?.calories || 0} kcal
+                </Text>
+              </View>
+
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                {/* Story Share Icon in Modal Header */}
+                <TouchableOpacity
+                  style={[styles.modalShareHeaderBtn, { backgroundColor: isDark ? "rgba(16,185,129,0.2)" : "rgba(16,185,129,0.1)" }]}
+                  onPress={() => {
+                    if (selectedMealForDetail) {
+                      handleShareSingleMealStory(selectedMealForDetail);
+                    }
+                  }}
+                  disabled={sharingSingleMealStory}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityLabel="Share meal story"
+                >
+                  {sharingSingleMealStory ? (
+                    <ActivityIndicator size="small" color="#10B981" />
+                  ) : (
+                    <Ionicons name="share-social-outline" size={19} color="#10B981" />
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.badgesCloseBtn, { backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.05)" }]}
+                  onPress={() => setSelectedMealForDetail(null)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Ionicons name="close" size={18} color={theme.colors.text} />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: Dimensions.get("window").height * 0.65 }}>
+              {/* Optional Photo */}
+              {selectedMealForDetail?.imageUrl ? (
+                <View style={styles.mealDetailPhotoContainer}>
+                  <ExpoImage
+                    source={{ uri: selectedMealForDetail.imageUrl }}
+                    style={styles.mealDetailPhoto}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                  />
+                </View>
+              ) : null}
+
+              {/* Health Score Pill */}
+              {selectedMealForDetail?.healthScore ? (
+                <View style={styles.detailHealthScoreBox}>
+                  <Ionicons name="shield-checkmark" size={16} color="#10B981" />
+                  <Text style={styles.detailHealthScoreText}>
+                    Diet Health Score: {selectedMealForDetail.healthScore}/10
+                  </Text>
+                </View>
+              ) : null}
+
+              {/* 4 Macros Cards */}
+              <View style={styles.expandedMacroGrid}>
+                <View style={[styles.expandedMacroCard, { backgroundColor: isDark ? "rgba(151,71,255,0.12)" : "rgba(151,71,255,0.08)", borderColor: "rgba(151,71,255,0.25)" }]}>
+                  <Text style={[styles.expandedMacroValue, { color: "#9747FF" }]}>{selectedMealForDetail?.protein || 0}g</Text>
+                  <Text style={styles.expandedMacroLabel}>Protein</Text>
+                </View>
+                <View style={[styles.expandedMacroCard, { backgroundColor: isDark ? "rgba(245,158,11,0.12)" : "rgba(245,158,11,0.08)", borderColor: "rgba(245,158,11,0.25)" }]}>
+                  <Text style={[styles.expandedMacroValue, { color: "#F59E0B" }]}>{selectedMealForDetail?.carbs || 0}g</Text>
+                  <Text style={styles.expandedMacroLabel}>Carbs</Text>
+                </View>
+                <View style={[styles.expandedMacroCard, { backgroundColor: isDark ? "rgba(236,72,153,0.12)" : "rgba(236,72,153,0.08)", borderColor: "rgba(236,72,153,0.25)" }]}>
+                  <Text style={[styles.expandedMacroValue, { color: "#EC4899" }]}>{selectedMealForDetail?.fat || 0}g</Text>
+                  <Text style={styles.expandedMacroLabel}>Fat</Text>
+                </View>
+                <View style={[styles.expandedMacroCard, { backgroundColor: isDark ? "rgba(16,185,129,0.12)" : "rgba(16,185,129,0.08)", borderColor: "rgba(16,185,129,0.25)" }]}>
+                  <Text style={[styles.expandedMacroValue, { color: "#10B981" }]}>{selectedMealForDetail?.fiber || 0}g</Text>
+                  <Text style={styles.expandedMacroLabel}>Fiber</Text>
+                </View>
+              </View>
+
+              {/* Ingredients */}
+              {selectedMealForDetail?.ingredients && selectedMealForDetail.ingredients.length > 0 && (
+                <View style={{ marginTop: 14 }}>
+                  <Text style={[styles.expandedSectionSubhead, { color: theme.colors.textSecondary, marginBottom: 8 }]}>
+                    Ingredients & Portions:
+                  </Text>
+                  {selectedMealForDetail.ingredients.map((ing, i) => (
+                    <View
+                      key={i}
+                      style={[
+                        styles.expandedIngredientRow,
+                        {
+                          backgroundColor: isDark ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.03)",
+                          borderColor: theme.colors.border,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.expandedIngName, { color: theme.colors.text }]}>
+                        {ing.name}
+                      </Text>
+                      <Text style={[styles.expandedIngQty, { color: theme.colors.textMuted }]}>
+                        {ing.quantity || ""} {ing.calories ? `(${ing.calories} kcal)` : ""}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {/* Dietary Tags & Allergens */}
+              {((selectedMealForDetail?.dietaryTags && selectedMealForDetail.dietaryTags.length > 0) ||
+                (selectedMealForDetail?.allergenAlerts && selectedMealForDetail.allergenAlerts.length > 0)) && (
+                <View style={[styles.historyGuardrailsRow, { marginTop: 12 }]}>
+                  {selectedMealForDetail?.dietaryTags?.map((tag, tIdx) => (
+                    <View key={`modal-diet-${tIdx}`} style={styles.historyDietaryPill}>
+                      <Text style={styles.historyDietaryPillText}>🌱 {tag}</Text>
+                    </View>
+                  ))}
+                  {selectedMealForDetail?.allergenAlerts?.map((alert, aIdx) => (
+                    <View key={`modal-alert-${aIdx}`} style={styles.historyAllergenPill}>
+                      <Ionicons name="warning" size={10} color="#D97706" style={{ marginRight: 3 }} />
+                      <Text style={styles.historyAllergenPillText}>{alert}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {/* Notes */}
+              {selectedMealForDetail?.notes ? (
+                <View style={[styles.expandedNotesBox, { marginTop: 12 }]}>
+                  <Text style={[styles.expandedNotesText, { color: theme.colors.textSecondary }]}>
+                    📝 {selectedMealForDetail.notes}
+                  </Text>
+                </View>
+              ) : null}
+
+              {/* Primary Story Share CTA Button at Bottom */}
+              <TouchableOpacity
+                style={{ marginTop: 20, borderRadius: 14, overflow: "hidden" }}
+                onPress={() => {
+                  if (selectedMealForDetail) {
+                    handleShareSingleMealStory(selectedMealForDetail);
+                  }
+                }}
+                disabled={sharingSingleMealStory}
+                activeOpacity={0.85}
+              >
+                <LinearGradient
+                  colors={["#10B981", "#059669"]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 8,
+                    paddingVertical: 14,
+                  }}
+                >
+                  {sharingSingleMealStory ? (
+                    <ActivityIndicator size="small" color="#FFF" />
+                  ) : (
+                    <Ionicons name="share-social" size={18} color="#FFF" />
+                  )}
+                  <Text style={{ fontSize: 15, fontWeight: "700", color: "#FFF" }}>
+                    {sharingSingleMealStory ? "Creating Story Card..." : "Share Meal Story 📸"}
+                  </Text>
+                </LinearGradient>
+              </TouchableOpacity>
+            </ScrollView>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
+
       {/* Hidden Off-Screen Story Card for Nutrition Sharing */}
       <View
         style={{
@@ -1492,6 +1941,112 @@ export default function MealHistoryScreen() {
           {/* Footer */}
           <View style={styles.storyFooter}>
             <Text style={styles.storyFooterText}>INESS FITNESS • AI NUTRITION & MACROS</Text>
+          </View>
+        </View>
+      </View>
+
+      {/* Hidden Off-Screen Story Card for Single Meal Sharing */}
+      <View
+        style={{
+          position: "absolute",
+          top: -9999,
+          left: -9999,
+          opacity: 0,
+        }}
+        pointerEvents="none"
+      >
+        <View
+          ref={singleMealStoryCardRef}
+          collapsable={false}
+          style={styles.offscreenStoryCard}
+        >
+          <LinearGradient
+            colors={["#12141A", "#14221A", "#12141A"]}
+            style={StyleSheet.absoluteFill}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+          />
+
+          {/* Brand Header */}
+          <View style={styles.storyHeader}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <LinearGradient
+                colors={["#10B981", "#67C694"]}
+                style={styles.storyLogoBadge}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+              >
+                <MaterialCommunityIcons name="food-apple" size={16} color="#FFF" />
+              </LinearGradient>
+              <Text style={styles.storyBrandTitle}>INESS FITNESS</Text>
+            </View>
+            <View style={[styles.storyTypePill, { borderColor: "#10B981", backgroundColor: "rgba(16,185,129,0.25)" }]}>
+              <Text style={[styles.storyTypePillText, { color: "#6EE7B7" }]}>
+                {selectedMealForStory?.mealType?.toUpperCase() || "MEAL"}
+              </Text>
+            </View>
+          </View>
+
+          {/* Center Content */}
+          <View style={styles.storyCenterContainer}>
+            {selectedMealForStory?.imageUrl ? (
+              <View style={styles.singleMealStoryHeroBox}>
+                <Image
+                  source={{ uri: selectedMealForStory.imageUrl }}
+                  style={styles.singleMealStoryHeroImg}
+                  resizeMode="cover"
+                />
+              </View>
+            ) : (
+              <View style={styles.storyCalorieRing}>
+                <Text style={styles.storyCalorieNumber}>{selectedMealForStory?.calories || 0}</Text>
+                <Text style={styles.storyCalorieLabel}>KCAL</Text>
+              </View>
+            )}
+
+            <Text style={styles.storyCompletedTitle} numberOfLines={1}>
+              {selectedMealForStory?.mealName || "Healthy Fuel 🥗"}
+            </Text>
+            <Text style={styles.storyCompletedSubtitle}>
+              {selectedMealForStory?.calories || 0} kcal • {selectedMealForStory?.time || "Today"}
+            </Text>
+          </View>
+
+          {/* Macro Breakdown Grid */}
+          <View style={styles.storyMacroGrid}>
+            <View style={[styles.storyMacroItem, { backgroundColor: "rgba(151,71,255,0.15)" }]}>
+              <Text style={[styles.storyMacroVal, { color: "#9747FF" }]}>{selectedMealForStory?.protein || 0}g</Text>
+              <Text style={styles.storyMacroLbl}>PROTEIN</Text>
+            </View>
+            <View style={[styles.storyMacroItem, { backgroundColor: "rgba(245,158,11,0.15)" }]}>
+              <Text style={[styles.storyMacroVal, { color: "#F59E0B" }]}>{selectedMealForStory?.carbs || 0}g</Text>
+              <Text style={styles.storyMacroLbl}>CARBS</Text>
+            </View>
+            <View style={[styles.storyMacroItem, { backgroundColor: "rgba(236,72,153,0.15)" }]}>
+              <Text style={[styles.storyMacroVal, { color: "#EC4899" }]}>{selectedMealForStory?.fat || 0}g</Text>
+              <Text style={styles.storyMacroLbl}>FAT</Text>
+            </View>
+            <View style={[styles.storyMacroItem, { backgroundColor: "rgba(16,185,129,0.15)" }]}>
+              <Text style={[styles.storyMacroVal, { color: "#10B981" }]}>{selectedMealForStory?.fiber || 0}g</Text>
+              <Text style={styles.storyMacroLbl}>FIBER</Text>
+            </View>
+          </View>
+
+          {/* Health Score / Streak Tag */}
+          <View style={styles.storyCoachBox}>
+            <Text style={styles.storyCoachTitle}>
+              {selectedMealForStory?.healthScore ? "NUTRITION QUALITY" : "DAILY FUEL"}
+            </Text>
+            <Text style={styles.storyCoachText}>
+              {selectedMealForStory?.healthScore
+                ? `✨ Health Score: ${selectedMealForStory.healthScore}/10 Clean Nutrition`
+                : `🔥 ${currentStreak} Consecutive Days Logged`}
+            </Text>
+          </View>
+
+          {/* Footer */}
+          <View style={styles.storyFooter}>
+            <Text style={styles.storyFooterText}>INESS FITNESS • FUEL YOUR AMBITION</Text>
           </View>
         </View>
       </View>
@@ -2414,5 +2969,215 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     fontWeight: "700",
     letterSpacing: 1.2,
+  },
+  mealActionBtn: {
+    padding: 4,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  expandedMealDetails: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "rgba(150, 150, 150, 0.2)",
+  },
+  expandedHealthBadgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+  },
+  expandedHealthScoreBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "rgba(16, 185, 129, 0.15)",
+    borderColor: "rgba(16, 185, 129, 0.35)",
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  expandedHealthScoreText: {
+    color: "#10B981",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  expandedConfidenceText: {
+    fontSize: 10.5,
+    fontStyle: "italic",
+  },
+  expandedMacroGrid: {
+    flexDirection: "row",
+    gap: 8,
+    marginVertical: 4,
+  },
+  expandedMacroCard: {
+    flex: 1,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingVertical: 8,
+    alignItems: "center",
+  },
+  expandedMacroValue: {
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  expandedMacroLabel: {
+    fontSize: 9.5,
+    fontWeight: "600",
+    color: "rgba(150, 150, 150, 0.9)",
+    marginTop: 2,
+  },
+  expandedIngredientsBox: {
+    marginTop: 10,
+  },
+  expandedSectionSubhead: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    marginBottom: 6,
+  },
+  expandedIngredientsList: {
+    gap: 4,
+  },
+  expandedIngredientRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  expandedIngName: {
+    fontSize: 11.5,
+    fontWeight: "600",
+    flex: 1,
+  },
+  expandedIngQty: {
+    fontSize: 11,
+  },
+  expandedIngCal: {
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  expandedNotesBox: {
+    marginTop: 8,
+    padding: 8,
+    borderRadius: 8,
+    backgroundColor: "rgba(150, 150, 150, 0.08)",
+  },
+  expandedNotesText: {
+    fontSize: 11.5,
+    lineHeight: 16,
+  },
+  expandedActionsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 12,
+  },
+  expandedSharePill: {
+    flex: 1,
+    borderRadius: 10,
+    overflow: "hidden",
+  },
+  expandedSharePillGrad: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 8,
+  },
+  expandedSharePillText: {
+    color: "#FFFFFF",
+    fontSize: 11.5,
+    fontWeight: "700",
+  },
+  expandedModalPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  expandedModalPillText: {
+    fontSize: 11.5,
+    fontWeight: "600",
+  },
+  mealDetailModalCard: {
+    width: "100%",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderWidth: 1,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+  },
+  mealDetailModalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 12,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: "rgba(150, 150, 150, 0.2)",
+  },
+  mealDetailModalTitle: {
+    fontSize: 17,
+    fontWeight: "800",
+  },
+  mealDetailModalSub: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  modalShareHeaderBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  mealDetailPhotoContainer: {
+    width: "100%",
+    height: 180,
+    borderRadius: 16,
+    overflow: "hidden",
+    marginVertical: 10,
+  },
+  mealDetailPhoto: {
+    width: "100%",
+    height: "100%",
+  },
+  detailHealthScoreBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(16, 185, 129, 0.12)",
+    borderColor: "rgba(16, 185, 129, 0.3)",
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  detailHealthScoreText: {
+    color: "#10B981",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  singleMealStoryHeroBox: {
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    overflow: "hidden",
+    borderWidth: 3,
+    borderColor: "#10B981",
+    marginBottom: 12,
+  },
+  singleMealStoryHeroImg: {
+    width: "100%",
+    height: "100%",
   },
 });
