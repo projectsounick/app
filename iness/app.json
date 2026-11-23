@@ -2,7 +2,7 @@
   "expo": {
     "name": "iness",
     "slug": "iness",
-    "version": "1.3.4",
+    "version": "1.3.5",
     "orientation": "default",
     "icon": "./assets/images/androidlogo.png",
     "scheme": "myapp",
@@ -15,7 +15,7 @@
       "icon": "./assets/images/logonew.png",
       "supportsTablet": false,
       "bundleIdentifier": "com.iness.fitness",
-      "buildNumber": "95",
+      "buildNumber": "96",
       "usesAppleSignIn": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
@@ -67,7 +67,7 @@
         "foregroundImage": "./assets/images/androidlogo.png",
         "backgroundColor": "#000000"
       },
-      "versionCode": 69,
+      "versionCode": 70,
       "googleServicesFile": "./google-services.json",
       "permissions": [
         "NOTIFICATIONS",
