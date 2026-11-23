@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useCallback } from "react";
+import React, { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   StyleSheet,
   Alert,
+  Dimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -19,6 +20,9 @@ import { useDispatch } from "react-redux";
 import { createStreak } from "@/src/services/streaks.service";
 import { setStreakData } from "@/Slices/streakSlice";
 import { asyncStorageUtils } from "@/utils/asyncStorageUtils";
+import { captureRef } from "react-native-view-shot";
+import * as Sharing from "expo-sharing";
+import { LinearGradient } from "expo-linear-gradient";
 
 interface ExerciseItem {
   _id: string;
@@ -67,6 +71,8 @@ export default function SessionWorkoutTrackingScreen() {
   const [error, setError] = useState<string | null>(null);
   const [trainerIdState, setTrainerIdState] = useState<string>(initialTrainerId || "");
   const [trainerNameState, setTrainerNameState] = useState<string>(initialTrainerName || "");
+  const [sharingStory, setSharingStory] = useState(false);
+  const workoutStoryCardRef = useRef<View>(null);
 
   // Award daily streak for workout completion if not already awarded today
   const awardWorkoutStreak = useCallback(async () => {
@@ -96,10 +102,17 @@ export default function SessionWorkoutTrackingScreen() {
         const items = res.data.workoutItems || [];
         const prog = res.data.progress;
 
-        if (res.data.session?.trainerId) {
-          setTrainerIdState(res.data.session.trainerId);
-        } else if (res.data.session?.trainer?._id) {
-          setTrainerIdState(res.data.session.trainer._id);
+        const rawTId =
+          res.data.session?.trainerId?._id ||
+          res.data.session?.trainerId ||
+          res.data.session?.trainer?._id ||
+          "";
+        const safeTId =
+          typeof rawTId === "object"
+            ? String(rawTId._id || rawTId)
+            : String(rawTId);
+        if (safeTId) {
+          setTrainerIdState(safeTId);
         }
         if (res.data.session?.trainer?.name) {
           setTrainerNameState(res.data.session.trainer.name);
@@ -207,6 +220,16 @@ export default function SessionWorkoutTrackingScreen() {
     }
   };
 
+  const totalExercises = workoutItems.length;
+  const completedCount = Object.values(completedMap).filter(Boolean).length;
+  const completionPercentage =
+    totalExercises > 0
+      ? Math.round((completedCount / totalExercises) * 100)
+      : progress?.completionPercentage || 0;
+
+  const isAllDone = totalExercises > 0 && completedCount === totalExercises;
+  const isFullyCompleted = Boolean(progress?.isFullyCompleted || isAllDone);
+
   // Inform Trainer via Trainer Chat with pre-defined message
   const handleInformTrainer = async () => {
     try {
@@ -215,7 +238,9 @@ export default function SessionWorkoutTrackingScreen() {
       const effectiveTrainerId = trainerIdState || initialTrainerId || "";
       const effectiveTrainerName = trainerNameState || initialTrainerName || "Coach";
       const chatId = userId && effectiveTrainerId ? `${userId}-${effectiveTrainerId}` : "";
-      const preDefinedMessage = `Hi ${effectiveTrainerName}! I've completed today's session workout (${workoutItems.length} exercises). 💪`;
+      const preDefinedMessage = isFullyCompleted
+        ? `Hi ${effectiveTrainerName}! I've completed today's session workout (${workoutItems.length} exercises). 💪`
+        : `Hi ${effectiveTrainerName}! Regarding today's workout session (${workoutItems.length} exercises)...`;
 
       safeRouter.navigate({
         pathname: "/(tabs)/dashboard/trainerchat" as any,
@@ -232,15 +257,38 @@ export default function SessionWorkoutTrackingScreen() {
     }
   };
 
-  const totalExercises = workoutItems.length;
-  const completedCount = Object.values(completedMap).filter(Boolean).length;
-  const completionPercentage =
-    totalExercises > 0
-      ? Math.round((completedCount / totalExercises) * 100)
-      : progress?.completionPercentage || 0;
-
-  const isAllDone = totalExercises > 0 && completedCount === totalExercises;
-  const isFullyCompleted = Boolean(progress?.isFullyCompleted || isAllDone);
+  // Story Share Handler for Completed Workout
+  const handleShareWorkoutStory = async () => {
+    if (sharingStory) return;
+    setSharingStory(true);
+    try {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      if (!workoutStoryCardRef.current) {
+        Alert.alert("Share Error", "Unable to capture workout image.");
+        return;
+      }
+      const uri = await captureRef(workoutStoryCardRef, {
+        format: "png",
+        quality: 1.0,
+        result: "tmpfile",
+      });
+      const isAvailable = await Sharing.isAvailableAsync();
+      if (!isAvailable) {
+        Alert.alert("Sharing Unavailable", "Sharing is not supported on this device.");
+        return;
+      }
+      await Sharing.shareAsync(uri, {
+        mimeType: "image/png",
+        dialogTitle: "Share Workout Story",
+        UTI: "public.png",
+      });
+    } catch (err: any) {
+      console.warn("handleShareWorkoutStory error:", err);
+      Alert.alert("Share Failed", err?.message || "Could not share workout image.");
+    } finally {
+      setSharingStory(false);
+    }
+  };
 
   const formattedDate = useMemo(() => {
     if (!sessionDate) return null;
@@ -317,13 +365,38 @@ export default function SessionWorkoutTrackingScreen() {
           </Text>
         </View>
 
-        <View
-          style={[
-            styles.workoutIconBadge,
-            { backgroundColor: theme.colors.secondPrimary },
-          ]}
-        >
-          <MaterialCommunityIcons name="dumbbell" size={20} color="#FFFFFF" />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          {isFullyCompleted && (
+            <TouchableOpacity
+              onPress={handleShareWorkoutStory}
+              disabled={sharingStory}
+              style={[
+                styles.headerShareBtn,
+                {
+                  backgroundColor: isDark
+                    ? "rgba(151, 71, 255, 0.2)"
+                    : "#F3EDFF",
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Share workout story"
+            >
+              {sharingStory ? (
+                <ActivityIndicator size="small" color={theme.colors.secondPrimary} />
+              ) : (
+                <Ionicons name="share-social" size={19} color={theme.colors.secondPrimary} />
+              )}
+            </TouchableOpacity>
+          )}
+
+          <View
+            style={[
+              styles.workoutIconBadge,
+              { backgroundColor: theme.colors.secondPrimary },
+            ]}
+          >
+            <MaterialCommunityIcons name="dumbbell" size={20} color="#FFFFFF" />
+          </View>
         </View>
       </View>
 
@@ -433,56 +506,80 @@ export default function SessionWorkoutTrackingScreen() {
                 </Text>
               </View>
 
-              <View
-                style={[
-                  styles.statusBadge,
-                  {
-                    backgroundColor: isFullyCompleted
-                      ? "#E8F5E9"
-                      : completionPercentage > 0
-                      ? "#FFF3E0"
-                      : isDark
-                      ? theme.colors.backgroundSecondary
-                      : "#EDE7F6",
-                  },
-                ]}
-              >
-                <Ionicons
-                  name={
-                    isFullyCompleted
-                      ? "checkmark-circle"
-                      : completionPercentage > 0
-                      ? "time"
-                      : "ellipse-outline"
-                  }
-                  size={15}
-                  color={
-                    isFullyCompleted
-                      ? "#2E7D32"
-                      : completionPercentage > 0
-                      ? "#E65100"
-                      : theme.colors.secondPrimary
-                  }
-                  style={{ marginRight: 4 }}
-                />
-                <Text
+              <View style={{ flexDirection: "row", alignItems: "center" }}>
+                <View
                   style={[
-                    styles.statusBadgeText,
+                    styles.statusBadge,
                     {
-                      color: isFullyCompleted
-                        ? "#2E7D32"
+                      backgroundColor: isFullyCompleted
+                        ? "#E8F5E9"
                         : completionPercentage > 0
-                        ? "#E65100"
-                        : theme.colors.secondPrimary,
+                        ? "#FFF3E0"
+                        : isDark
+                        ? theme.colors.backgroundSecondary
+                        : "#EDE7F6",
                     },
                   ]}
                 >
-                  {isFullyCompleted
-                    ? "Completed"
-                    : completionPercentage > 0
-                    ? "In Progress"
-                    : "Not Started"}
-                </Text>
+                  <Ionicons
+                    name={
+                      isFullyCompleted
+                        ? "checkmark-circle"
+                        : completionPercentage > 0
+                        ? "time"
+                        : "ellipse-outline"
+                    }
+                    size={15}
+                    color={
+                      isFullyCompleted
+                        ? "#2E7D32"
+                        : completionPercentage > 0
+                        ? "#E65100"
+                        : theme.colors.secondPrimary
+                    }
+                    style={{ marginRight: 4 }}
+                  />
+                  <Text
+                    style={[
+                      styles.statusBadgeText,
+                      {
+                        color: isFullyCompleted
+                          ? "#2E7D32"
+                          : completionPercentage > 0
+                          ? "#E65100"
+                          : theme.colors.secondPrimary,
+                      },
+                    ]}
+                  >
+                    {isFullyCompleted
+                      ? "Completed"
+                      : completionPercentage > 0
+                      ? "In Progress"
+                      : "Not Started"}
+                  </Text>
+                </View>
+
+                {isFullyCompleted && (
+                  <TouchableOpacity
+                    onPress={handleShareWorkoutStory}
+                    disabled={sharingStory}
+                    activeOpacity={0.8}
+                    style={[
+                      styles.shareStoryPill,
+                      {
+                        backgroundColor: isDark ? "rgba(151, 71, 255, 0.2)" : "#F3EDFF",
+                        borderColor: isDark ? "rgba(151, 71, 255, 0.4)" : "#D1B3FF",
+                      },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Share Story"
+                  >
+                    <Ionicons name="share-social-outline" size={13} color={theme.colors.secondPrimary} style={{ marginRight: 4 }} />
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: theme.colors.secondPrimary }}>
+                      Share Story
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </View>
             </View>
 
@@ -737,99 +834,180 @@ export default function SessionWorkoutTrackingScreen() {
             },
           ]}
         >
-          <TouchableOpacity
-            onPress={handleCompleteAll}
-            disabled={submitting || isFullyCompleted}
-            activeOpacity={0.85}
-            style={[
-              styles.completeButton,
-              {
-                backgroundColor: isFullyCompleted
-                  ? theme.colors.success
-                  : isAllDone
-                  ? theme.colors.secondPrimary
-                  : isDark
-                  ? theme.colors.backgroundCard
-                  : "#EDE7F6",
-                opacity: submitting ? 0.6 : 1,
-              },
-            ]}
-          >
-            {submitting ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <>
-                <Ionicons
-                  name={
-                    isFullyCompleted
-                      ? "checkmark-done-circle"
-                      : "trophy-outline"
-                  }
-                  size={20}
-                  color={
-                    isFullyCompleted || isAllDone
-                      ? "#FFFFFF"
-                      : theme.colors.secondPrimary
-                  }
-                  style={{ marginRight: 8 }}
-                />
-                <Text
-                  style={[
-                    styles.completeButtonText,
-                    {
-                      color:
-                        isFullyCompleted || isAllDone
-                          ? "#FFFFFF"
-                          : theme.colors.secondPrimary,
-                      fontFamily: theme.fonts.bold,
-                    },
-                  ]}
-                >
-                  {isFullyCompleted
-                    ? "Workout Completed 🏆"
-                    : isAllDone
-                    ? "Mark Workout Fully Completed!"
-                    : `Mark All as Completed (${completedCount}/${totalExercises})`}
-                </Text>
-              </>
-            )}
-          </TouchableOpacity>
-
-          {/* Inform Trainer button below workout completed */}
-          {isFullyCompleted && (
+          {/* Complete button: ONLY show when NOT fully completed */}
+          {!isFullyCompleted && (
             <TouchableOpacity
-              onPress={handleInformTrainer}
+              onPress={handleCompleteAll}
+              disabled={submitting}
               activeOpacity={0.85}
               style={[
-                styles.informTrainerButton,
+                styles.completeButton,
                 {
-                  backgroundColor: theme.colors.secondPrimary,
+                  backgroundColor: isAllDone
+                    ? theme.colors.secondPrimary
+                    : isDark
+                    ? theme.colors.backgroundCard
+                    : "#EDE7F6",
+                  opacity: submitting ? 0.6 : 1,
+                  marginBottom: 10,
                 },
               ]}
-              accessibilityRole="button"
-              accessibilityLabel="Inform Trainer"
             >
-              <Ionicons
-                name="chatbubble-ellipses"
-                size={18}
-                color="#FFFFFF"
-                style={{ marginRight: 8 }}
-              />
-              <Text
-                style={[
-                  styles.informTrainerButtonText,
-                  {
-                    color: "#FFFFFF",
-                    fontFamily: theme.fonts.bold,
-                  },
-                ]}
-              >
-                Inform Trainer 💬
-              </Text>
+              {submitting ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <>
+                  <Ionicons
+                    name="trophy-outline"
+                    size={20}
+                    color={
+                      isAllDone
+                        ? "#FFFFFF"
+                        : theme.colors.secondPrimary
+                    }
+                    style={{ marginRight: 8 }}
+                  />
+                  <Text
+                    style={[
+                      styles.completeButtonText,
+                      {
+                        color:
+                          isAllDone
+                            ? "#FFFFFF"
+                            : theme.colors.secondPrimary,
+                        fontFamily: theme.fonts.bold,
+                      },
+                    ]}
+                  >
+                    {isAllDone
+                      ? "Mark Workout Fully Completed!"
+                      : `Mark All as Completed (${completedCount}/${totalExercises})`}
+                  </Text>
+                </>
+              )}
             </TouchableOpacity>
           )}
+
+          {/* Inform Trainer button: ALWAYS visible */}
+          <TouchableOpacity
+            onPress={handleInformTrainer}
+            activeOpacity={0.85}
+            style={[
+              styles.informTrainerButton,
+              {
+                backgroundColor: theme.colors.secondPrimary,
+                marginTop: 0,
+              },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Inform Trainer"
+          >
+            <Ionicons
+              name="chatbubble-ellipses"
+              size={18}
+              color="#FFFFFF"
+              style={{ marginRight: 8 }}
+            />
+            <Text
+              style={[
+                styles.informTrainerButtonText,
+                {
+                  color: "#FFFFFF",
+                  fontFamily: theme.fonts.bold,
+                },
+              ]}
+            >
+              Inform Trainer 💬
+            </Text>
+          </TouchableOpacity>
         </View>
       )}
+
+      {/* Hidden Off-Screen Story Card for Sharing */}
+      <View
+        style={{
+          position: "absolute",
+          top: -9999,
+          left: -9999,
+          opacity: 0,
+        }}
+        pointerEvents="none"
+      >
+        <View
+          ref={workoutStoryCardRef}
+          collapsable={false}
+          style={styles.offscreenStoryCard}
+        >
+          <LinearGradient
+            colors={["#12141A", "#1C1428", "#12141A"]}
+            style={StyleSheet.absoluteFill}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+          />
+
+          {/* Brand Header */}
+          <View style={styles.storyHeader}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <LinearGradient
+                colors={["#9747FF", "#67C694"]}
+                style={styles.storyLogoBadge}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+              >
+                <MaterialCommunityIcons name="lightning-bolt" size={16} color="#FFF" />
+              </LinearGradient>
+              <Text style={styles.storyBrandTitle}>INESS FITNESS</Text>
+            </View>
+            <View style={styles.storyTypePill}>
+              <Text style={styles.storyTypePillText}>WORKOUT COMPLETED</Text>
+            </View>
+          </View>
+
+          {/* Center Achievement Ring */}
+          <View style={styles.storyCenterContainer}>
+            <View style={styles.storyTrophyRing}>
+              <MaterialCommunityIcons name="trophy" size={54} color="#FFD700" />
+            </View>
+            <Text style={styles.storyCompletedTitle}>SESSION COMPLETE! 💪</Text>
+            <Text style={styles.storyCompletedSubtitle}>
+              {workoutItems.length} exercises crushed today
+            </Text>
+          </View>
+
+          {/* Stats Box */}
+          <View style={styles.storyStatsBox}>
+            <View style={styles.storyStatItem}>
+              <Text style={styles.storyStatValue}>{workoutItems.length}</Text>
+              <Text style={styles.storyStatLabel}>EXERCISES</Text>
+            </View>
+            <View style={styles.storyStatDivider} />
+            <View style={styles.storyStatItem}>
+              <Text style={[styles.storyStatValue, { color: "#67C694" }]}>100%</Text>
+              <Text style={styles.storyStatLabel}>COMPLETION</Text>
+            </View>
+            <View style={styles.storyStatDivider} />
+            <View style={styles.storyStatItem}>
+              <Text style={[styles.storyStatValue, { color: "#FFD700" }]}>+1 🔥</Text>
+              <Text style={styles.storyStatLabel}>STREAK</Text>
+            </View>
+          </View>
+
+          {/* Trainer Tag */}
+          <View style={styles.storyCoachBox}>
+            <Text style={styles.storyCoachTitle}>COACH SESSION</Text>
+            <Text style={styles.storyCoachText}>
+              {trainerNameState || initialTrainerName
+                ? `Trained with Coach ${trainerNameState || initialTrainerName}`
+                : "Personal Session Workout"}
+            </Text>
+          </View>
+
+          {/* Footer */}
+          <View style={styles.storyFooter}>
+            <Text style={styles.storyFooterText}>INESS FITNESS • AI POWERED HEALTH</Text>
+          </View>
+        </View>
+      </View>
     </SafeAreaView>
   );
 }
@@ -1067,5 +1245,151 @@ const styles = StyleSheet.create({
   informTrainerButtonText: {
     fontSize: 15,
     fontWeight: "700",
+  },
+  headerShareBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  shareStoryPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 12,
+    marginLeft: 8,
+    borderWidth: 1,
+  },
+  offscreenStoryCard: {
+    width: 380,
+    height: 600,
+    borderRadius: 28,
+    padding: 24,
+    overflow: "hidden",
+    justifyContent: "space-between",
+  },
+  storyHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  storyLogoBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  storyBrandTitle: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "900",
+    letterSpacing: 1,
+  },
+  storyTypePill: {
+    backgroundColor: "rgba(151,71,255,0.25)",
+    borderColor: "#9747FF",
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  storyTypePillText: {
+    color: "#D1B3FF",
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+  },
+  storyCenterContainer: {
+    alignItems: "center",
+    marginVertical: 12,
+  },
+  storyTrophyRing: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    backgroundColor: "rgba(255, 215, 0, 0.12)",
+    borderWidth: 2,
+    borderColor: "#FFD700",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 16,
+  },
+  storyCompletedTitle: {
+    color: "#FFFFFF",
+    fontSize: 24,
+    fontWeight: "900",
+    letterSpacing: 0.5,
+    textAlign: "center",
+  },
+  storyCompletedSubtitle: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 13,
+    marginTop: 6,
+    textAlign: "center",
+  },
+  storyStatsBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-around",
+    backgroundColor: "rgba(255, 255, 255, 0.06)",
+    borderRadius: 18,
+    paddingVertical: 16,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.1)",
+  },
+  storyStatItem: {
+    alignItems: "center",
+    flex: 1,
+  },
+  storyStatValue: {
+    color: "#FFFFFF",
+    fontSize: 20,
+    fontWeight: "800",
+  },
+  storyStatLabel: {
+    color: "rgba(255,255,255,0.6)",
+    fontSize: 9.5,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+    marginTop: 4,
+  },
+  storyStatDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: "rgba(255,255,255,0.12)",
+  },
+  storyCoachBox: {
+    backgroundColor: "rgba(151, 71, 255, 0.12)",
+    borderColor: "rgba(151, 71, 255, 0.3)",
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+    alignItems: "center",
+  },
+  storyCoachTitle: {
+    color: "#D1B3FF",
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  storyCoachText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  storyFooter: {
+    alignItems: "center",
+    paddingTop: 8,
+  },
+  storyFooterText: {
+    color: "rgba(255, 255, 255, 0.4)",
+    fontSize: 9.5,
+    fontWeight: "700",
+    letterSpacing: 1.2,
   },
 });

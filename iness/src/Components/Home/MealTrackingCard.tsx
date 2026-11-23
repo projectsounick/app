@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, memo } from "react";
+import React, { useState, useEffect, useCallback, memo, useRef } from "react";
 import {
   View,
   Text,
@@ -28,6 +28,8 @@ import { trackService } from "../../services/track.service";
 import * as Haptics from "expo-haptics";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import eventBus from "@/event";
+import { captureRef } from "react-native-view-shot";
+import * as Sharing from "expo-sharing";
 
 // Circular Progress Component using react-native-svg
 const MacroCircleProgress = memo(function MacroCircleProgress({
@@ -121,6 +123,40 @@ const MealTrackingCard = memo(function MealTrackingCard() {
   const [aiMealHistoryVisible, setAiMealHistoryVisible] = useState<boolean>(false);
   const [aiMealData, setAiMealData] = useState<HealthAiAnalysisData | null>(null);
   const [aiMealLoading, setAiMealLoading] = useState<boolean>(false);
+  const mealCardStoryRef = useRef<View>(null);
+  const [sharingMealStory, setSharingMealStory] = useState(false);
+
+  const handleShareMealCardStory = useCallback(async () => {
+    if (sharingMealStory) return;
+    setSharingMealStory(true);
+    try {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      if (!mealCardStoryRef.current) {
+        Alert.alert("Share Error", "Unable to capture nutrition image.");
+        return;
+      }
+      const uri = await captureRef(mealCardStoryRef, {
+        format: "png",
+        quality: 1.0,
+        result: "tmpfile",
+      });
+      const isAvailable = await Sharing.isAvailableAsync();
+      if (!isAvailable) {
+        Alert.alert("Sharing Unavailable", "Sharing is not supported on this device.");
+        return;
+      }
+      await Sharing.shareAsync(uri, {
+        mimeType: "image/png",
+        dialogTitle: "Share Nutrition Story",
+        UTI: "public.png",
+      });
+    } catch (err: any) {
+      console.warn("handleShareMealCardStory error:", err);
+      Alert.alert("Share Failed", err?.message || "Could not share nutrition image.");
+    } finally {
+      setSharingMealStory(false);
+    }
+  }, [sharingMealStory]);
 
   const handleRequestMealAiAnalysis = useCallback(async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -364,8 +400,34 @@ const MealTrackingCard = memo(function MealTrackingCard() {
           </View>
         </View>
 
-        {/* Right Action Icons: Collapse Toggle + Arrow (Direct Log) */}
+        {/* Right Action Icons: Share Story + Collapse Toggle + Arrow (Direct Log) */}
         <View style={styles.cardHeaderRight}>
+          {/* Share Story Button */}
+          <TouchableOpacity
+            style={[
+              styles.iconBtn,
+              {
+                backgroundColor: isDark
+                  ? "rgba(151, 71, 255, 0.16)"
+                  : "rgba(151, 71, 255, 0.1)",
+              },
+            ]}
+            onPress={handleShareMealCardStory}
+            disabled={sharingMealStory}
+            activeOpacity={0.7}
+            accessibilityLabel="Share nutrition story"
+          >
+            {sharingMealStory ? (
+              <ActivityIndicator size="small" color="#9747FF" />
+            ) : (
+              <Ionicons
+                name="share-social-outline"
+                size={17}
+                color="#9747FF"
+              />
+            )}
+          </TouchableOpacity>
+
           {/* Collapse / Expand Toggle Button */}
           <TouchableOpacity
             style={[
@@ -850,6 +912,93 @@ const MealTrackingCard = memo(function MealTrackingCard() {
           setAiMealModalVisible(true);
         }}
       />
+
+      {/* Hidden Off-Screen Story Card for Nutrition Sharing */}
+      <View
+        style={{
+          position: "absolute",
+          top: -9999,
+          left: -9999,
+          opacity: 0,
+        }}
+        pointerEvents="none"
+      >
+        <View
+          ref={mealCardStoryRef}
+          collapsable={false}
+          style={styles.offscreenStoryCard}
+        >
+          <LinearGradient
+            colors={["#12141A", "#14221A", "#12141A"]}
+            style={StyleSheet.absoluteFill}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+          />
+
+          {/* Brand Header */}
+          <View style={styles.storyHeader}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <LinearGradient
+                colors={["#10B981", "#67C694"]}
+                style={styles.storyLogoBadge}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+              >
+                <MaterialCommunityIcons name="food-apple" size={16} color="#FFF" />
+              </LinearGradient>
+              <Text style={styles.storyBrandTitle}>INESS FITNESS</Text>
+            </View>
+            <View style={[styles.storyTypePill, { borderColor: "#10B981", backgroundColor: "rgba(16,185,129,0.25)" }]}>
+              <Text style={[styles.storyTypePillText, { color: "#6EE7B7" }]}>DAILY NUTRITION</Text>
+            </View>
+          </View>
+
+          {/* Center Calorie Circle */}
+          <View style={styles.storyCenterContainer}>
+            <View style={styles.storyCalorieRing}>
+              <Text style={styles.storyCalorieNumber}>{dailyTotals.calories || 0}</Text>
+              <Text style={styles.storyCalorieLabel}>KCAL TODAY</Text>
+            </View>
+            <Text style={styles.storyCompletedTitle}>NUTRITION & MACROS 🥗</Text>
+            <Text style={styles.storyCompletedSubtitle}>
+              {loggedCount} {loggedCount === 1 ? "meal" : "meals"} logged • Target: {targets.calories} kcal
+            </Text>
+          </View>
+
+          {/* Macro Breakdown Grid */}
+          <View style={styles.storyMacroGrid}>
+            <View style={[styles.storyMacroItem, { backgroundColor: "rgba(151,71,255,0.15)" }]}>
+              <Text style={[styles.storyMacroVal, { color: "#9747FF" }]}>{dailyTotals.protein || 0}g</Text>
+              <Text style={styles.storyMacroLbl}>PROTEIN</Text>
+            </View>
+            <View style={[styles.storyMacroItem, { backgroundColor: "rgba(245,158,11,0.15)" }]}>
+              <Text style={[styles.storyMacroVal, { color: "#F59E0B" }]}>{dailyTotals.carbs || 0}g</Text>
+              <Text style={styles.storyMacroLbl}>CARBS</Text>
+            </View>
+            <View style={[styles.storyMacroItem, { backgroundColor: "rgba(236,72,153,0.15)" }]}>
+              <Text style={[styles.storyMacroVal, { color: "#EC4899" }]}>{dailyTotals.fat || 0}g</Text>
+              <Text style={styles.storyMacroLbl}>FAT</Text>
+            </View>
+            <View style={[styles.storyMacroItem, { backgroundColor: "rgba(16,185,129,0.15)" }]}>
+              <Text style={[styles.storyMacroVal, { color: "#10B981" }]}>{dailyTotals.fiber || 0}g</Text>
+              <Text style={styles.storyMacroLbl}>FIBER</Text>
+            </View>
+          </View>
+
+          {/* Streak Tag */}
+          <View style={styles.storyCoachBox}>
+            <Text style={styles.storyCoachTitle}>LOGGING STREAK</Text>
+            <Text style={styles.storyCoachText}>
+              🔥 {streak} Consecutive Days Logged
+            </Text>
+          </View>
+
+          {/* Footer */}
+          <View style={styles.storyFooter}>
+            <Text style={styles.storyFooterText}>INESS FITNESS • AI NUTRITION COACH</Text>
+          </View>
+        </View>
+      </View>
     </View>
   );
 });
@@ -1076,5 +1225,137 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 12,
     fontWeight: "700",
+  },
+  offscreenStoryCard: {
+    width: 380,
+    height: 600,
+    borderRadius: 28,
+    padding: 24,
+    overflow: "hidden",
+    justifyContent: "space-between",
+  },
+  storyHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  storyLogoBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  storyBrandTitle: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "900",
+    letterSpacing: 1,
+  },
+  storyTypePill: {
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  storyTypePillText: {
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+  },
+  storyCenterContainer: {
+    alignItems: "center",
+    marginVertical: 8,
+  },
+  storyCalorieRing: {
+    width: 110,
+    height: 110,
+    borderRadius: 55,
+    backgroundColor: "rgba(16, 185, 129, 0.12)",
+    borderWidth: 2.5,
+    borderColor: "#10B981",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 14,
+  },
+  storyCalorieNumber: {
+    color: "#FFFFFF",
+    fontSize: 26,
+    fontWeight: "900",
+    lineHeight: 30,
+  },
+  storyCalorieLabel: {
+    color: "#6EE7B7",
+    fontSize: 9,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+    marginTop: 2,
+  },
+  storyCompletedTitle: {
+    color: "#FFFFFF",
+    fontSize: 22,
+    fontWeight: "900",
+    letterSpacing: 0.5,
+    textAlign: "center",
+  },
+  storyCompletedSubtitle: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 12.5,
+    marginTop: 4,
+    textAlign: "center",
+  },
+  storyMacroGrid: {
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "space-between",
+  },
+  storyMacroItem: {
+    flex: 1,
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.08)",
+  },
+  storyMacroVal: {
+    fontSize: 15,
+    fontWeight: "800",
+  },
+  storyMacroLbl: {
+    color: "rgba(255,255,255,0.6)",
+    fontSize: 8.5,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+    marginTop: 3,
+  },
+  storyCoachBox: {
+    backgroundColor: "rgba(16, 185, 129, 0.1)",
+    borderColor: "rgba(16, 185, 129, 0.25)",
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+    alignItems: "center",
+  },
+  storyCoachTitle: {
+    color: "#6EE7B7",
+    fontSize: 9.5,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  storyCoachText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  storyFooter: {
+    alignItems: "center",
+    paddingTop: 4,
+  },
+  storyFooterText: {
+    color: "rgba(255, 255, 255, 0.4)",
+    fontSize: 9.5,
+    fontWeight: "700",
+    letterSpacing: 1.2,
   },
 });

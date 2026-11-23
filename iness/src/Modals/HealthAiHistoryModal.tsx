@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   Modal,
   View,
@@ -50,6 +50,8 @@ export default function HealthAiHistoryModal({
   const [historyList, setHistoryList] = useState<HealthAiHistoryItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
+  const isTypeLocked = Boolean(initialType && initialType !== "all");
+
   const fetchHistory = useCallback(async (filterType: string) => {
     setLoading(true);
     try {
@@ -75,6 +77,12 @@ export default function HealthAiHistoryModal({
     }
   }, [visible, initialType, fetchHistory]);
 
+  const displayList = useMemo(() => {
+    const targetType = (isTypeLocked ? initialType : activeFilter)?.toLowerCase();
+    if (!targetType || targetType === "all") return historyList;
+    return historyList.filter((item) => item.type?.toLowerCase() === targetType);
+  }, [historyList, isTypeLocked, initialType, activeFilter]);
+
   const handleFilterChange = (filter: string) => {
     Haptics.selectionAsync().catch(() => {});
     setActiveFilter(filter);
@@ -98,6 +106,13 @@ export default function HealthAiHistoryModal({
     if (score >= 65) return "#F59E0B";
     return "#EF4444";
   };
+
+  const modalTitle = isTypeLocked
+    ? `${initialType.charAt(0).toUpperCase() + initialType.slice(1)} AI History`
+    : "AI Analysis History";
+  const modalSubtitle = isTypeLocked
+    ? `Saved ${initialType.toLowerCase()} reports date-wise`
+    : "Saved reports date-wise";
 
   return (
     <Modal
@@ -135,10 +150,10 @@ export default function HealthAiHistoryModal({
               </LinearGradient>
               <View>
                 <Text style={[styles.headerTitle, { color: theme.colors.text }]}>
-                  AI Analysis History
+                  {modalTitle}
                 </Text>
                 <Text style={[styles.headerSubtitle, { color: theme.colors.textSecondary }]}>
-                  Saved reports date-wise
+                  {modalSubtitle}
                 </Text>
               </View>
             </View>
@@ -159,49 +174,51 @@ export default function HealthAiHistoryModal({
             </TouchableOpacity>
           </View>
 
-          {/* Category Filter Chips */}
-          <View style={styles.filterBar}>
-            {[
-              { id: "all", label: "All Reports", icon: "apps-outline" },
-              { id: "steps", label: "Steps", icon: "walk-outline" },
-              { id: "sleep", label: "Sleep", icon: "moon-outline" },
-              { id: "meal", label: "Meals", icon: "nutrition-outline" },
-            ].map((f) => {
-              const active = activeFilter === f.id;
-              return (
-                <TouchableOpacity
-                  key={f.id}
-                  style={[
-                    styles.filterChip,
-                    active
-                      ? { backgroundColor: "#9747FF", borderColor: "#9747FF" }
-                      : {
-                          backgroundColor: isDark
-                            ? "rgba(255,255,255,0.06)"
-                            : "rgba(0,0,0,0.04)",
-                          borderColor: theme.colors.border,
-                        },
-                  ]}
-                  onPress={() => handleFilterChange(f.id)}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons
-                    name={f.icon as any}
-                    size={14}
-                    color={active ? "#FFF" : theme.colors.textSecondary}
-                  />
-                  <Text
+          {/* Category Filter Chips - Only show when browsing All reports */}
+          {!isTypeLocked && (
+            <View style={styles.filterBar}>
+              {[
+                { id: "all", label: "All Reports", icon: "apps-outline" },
+                { id: "steps", label: "Steps", icon: "walk-outline" },
+                { id: "sleep", label: "Sleep", icon: "moon-outline" },
+                { id: "meal", label: "Meals", icon: "nutrition-outline" },
+              ].map((f) => {
+                const active = activeFilter === f.id;
+                return (
+                  <TouchableOpacity
+                    key={f.id}
                     style={[
-                      styles.filterChipText,
-                      { color: active ? "#FFF" : theme.colors.text },
+                      styles.filterChip,
+                      active
+                        ? { backgroundColor: "#9747FF", borderColor: "#9747FF" }
+                        : {
+                            backgroundColor: isDark
+                              ? "rgba(255,255,255,0.06)"
+                              : "rgba(0,0,0,0.04)",
+                            borderColor: theme.colors.border,
+                          },
                     ]}
+                    onPress={() => handleFilterChange(f.id)}
+                    activeOpacity={0.8}
                   >
-                    {f.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+                    <Ionicons
+                      name={f.icon as any}
+                      size={14}
+                      color={active ? "#FFF" : theme.colors.textSecondary}
+                    />
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        { color: active ? "#FFF" : theme.colors.text },
+                      ]}
+                    >
+                      {f.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
 
           {/* Body Content */}
           {loading ? (
@@ -211,7 +228,7 @@ export default function HealthAiHistoryModal({
                 Loading your AI health reports...
               </Text>
             </View>
-          ) : historyList.length === 0 ? (
+          ) : displayList.length === 0 ? (
             <View style={styles.emptyContainer}>
               <View
                 style={[
@@ -226,10 +243,12 @@ export default function HealthAiHistoryModal({
                 <MaterialCommunityIcons name="creation" size={38} color="#9747FF" />
               </View>
               <Text style={[styles.emptyTitle, { color: theme.colors.text }]}>
-                No AI Analyses Yet
+                No {isTypeLocked ? initialType.charAt(0).toUpperCase() + initialType.slice(1) : "AI"} Analyses Yet
               </Text>
               <Text style={[styles.emptySubtitle, { color: theme.colors.textSecondary }]}>
-                Generate an AI health analysis from your Steps, Sleep, or Meals card to track your wellness history!
+                {isTypeLocked
+                  ? `Generate an AI analysis from your ${initialType.charAt(0).toUpperCase() + initialType.slice(1)} card to track your history!`
+                  : "Generate an AI health analysis from your Steps, Sleep, or Meals card to track your wellness history!"}
               </Text>
             </View>
           ) : (
@@ -238,7 +257,7 @@ export default function HealthAiHistoryModal({
               contentContainerStyle={styles.scrollList}
               showsVerticalScrollIndicator={false}
             >
-              {historyList.map((item, index) => {
+              {displayList.map((item, index) => {
                 const analysisData = item.analysis || {};
                 const score = analysisData.score || 75;
                 const scoreColor = getScoreColor(score);

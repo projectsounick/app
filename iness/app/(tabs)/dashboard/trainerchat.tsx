@@ -334,6 +334,7 @@ export default function TrainerChatScreen() {
                 item={item}
                 setSelectedImage={setSelectedImage}
                 setImageModalVisible={setImageModalVisible}
+                viewerRole={currentUserRole}
               />
             )}
             ref={flatListRef}

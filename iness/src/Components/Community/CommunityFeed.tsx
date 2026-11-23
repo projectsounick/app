@@ -148,6 +148,7 @@ const FeedVideoPlayer = memo(function FeedVideoPlayer({
   const [positionMillis, setPositionMillis] = useState(0);
   const [durationMillis, setDurationMillis] = useState(0);
   const scrubberWidthRef = useRef(0);
+  const isScrubbingRef = useRef(false);
   const videoRef = useRef<any>(null);
   const shouldMountPlayer = isActive || showPreview;
   const videoFileExtension = getMediaFileExtension(playbackUrl);
@@ -160,6 +161,50 @@ const FeedVideoPlayer = memo(function FeedVideoPlayer({
   const handleExpand = useCallback(() => {
     onExpand?.(playbackUrl);
   }, [onExpand, playbackUrl]);
+
+  const seekToLocation = useCallback(
+    async (locationX: number) => {
+      if (durationMillis <= 0 || scrubberWidthRef.current <= 0) return;
+      const ratio = Math.max(0, Math.min(1, locationX / scrubberWidthRef.current));
+      const targetMillis = Math.round(ratio * durationMillis);
+      setPositionMillis(targetMillis);
+      try {
+        await videoRef.current?.setPositionAsync(targetMillis);
+      } catch {}
+    },
+    [durationMillis]
+  );
+
+  const scrubberPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderGrant: (evt) => {
+          isScrubbingRef.current = true;
+          try {
+            void Haptics.selectionAsync();
+          } catch {}
+          seekToLocation(evt.nativeEvent.locationX);
+        },
+        onPanResponderMove: (evt) => {
+          if (durationMillis > 0 && scrubberWidthRef.current > 0) {
+            const ratio = Math.max(0, Math.min(1, evt.nativeEvent.locationX / scrubberWidthRef.current));
+            setPositionMillis(Math.round(ratio * durationMillis));
+          }
+        },
+        onPanResponderRelease: (evt) => {
+          seekToLocation(evt.nativeEvent.locationX);
+          setTimeout(() => {
+            isScrubbingRef.current = false;
+          }, 300);
+        },
+        onPanResponderTerminate: () => {
+          isScrubbingRef.current = false;
+        },
+      }),
+    [durationMillis, seekToLocation]
+  );
 
   const videoSource = useMemo(
     () => ({
@@ -270,7 +315,9 @@ const FeedVideoPlayer = memo(function FeedVideoPlayer({
 
           if (status.positionMillis >= 0) {
             setHasReadyFrame(true);
-            setPositionMillis(status.positionMillis);
+            if (!isScrubbingRef.current) {
+              setPositionMillis(status.positionMillis);
+            }
           }
 
           if (status.durationMillis && status.durationMillis > 0) {
@@ -324,35 +371,34 @@ const FeedVideoPlayer = memo(function FeedVideoPlayer({
               />
             </TouchableOpacity>
 
-            {/* Video Scrubber / Timeline Bar */}
+            {/* Video Scrubber / Timeline Bar (Draggable PanResponder) */}
             <View style={styles.videoScrubberContainer}>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                style={styles.videoProgressBarTrack}
+              <View
+                style={styles.videoProgressBarHitArea}
                 onLayout={(e) => {
                   scrubberWidthRef.current = e.nativeEvent.layout.width;
                 }}
-                onPress={async (e) => {
-                  const locationX = e.nativeEvent.locationX;
-                  if (durationMillis > 0 && scrubberWidthRef.current > 0) {
-                    const ratio = Math.max(0, Math.min(1, locationX / scrubberWidthRef.current));
-                    const targetMillis = Math.round(ratio * durationMillis);
-                    setPositionMillis(targetMillis);
-                    try {
-                      await videoRef.current?.setPositionAsync(targetMillis);
-                    } catch {}
-                  }
-                }}
+                {...scrubberPanResponder.panHandlers}
               >
-                <View
-                  style={[
-                    styles.videoProgressBarFill,
-                    {
-                      width: `${durationMillis > 0 ? Math.min(100, Math.max(0, (positionMillis / durationMillis) * 100)) : 0}%`,
-                    },
-                  ]}
-                />
-              </TouchableOpacity>
+                <View style={styles.videoProgressBarTrack}>
+                  <View
+                    style={[
+                      styles.videoProgressBarFill,
+                      {
+                        width: `${durationMillis > 0 ? Math.min(100, Math.max(0, (positionMillis / durationMillis) * 100)) : 0}%`,
+                      },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.videoScrubberKnob,
+                      {
+                        left: `${durationMillis > 0 ? Math.min(98, Math.max(0, (positionMillis / durationMillis) * 100)) : 0}%`,
+                      },
+                    ]}
+                  />
+                </View>
+              </View>
               <Text style={styles.videoTimeText}>
                 {Math.floor(positionMillis / 60000)}:{String(Math.floor((positionMillis % 60000) / 1000)).padStart(2, "0")} / {Math.floor(durationMillis / 60000)}:{String(Math.floor((durationMillis % 60000) / 1000)).padStart(2, "0")}
               </Text>
@@ -3911,17 +3957,38 @@ const getStyles = (theme: any, isDark: boolean) => StyleSheet.create({
     paddingVertical: 4,
     justifyContent: "center",
   },
+  videoProgressBarHitArea: {
+    paddingVertical: 8,
+    justifyContent: "center",
+  },
   videoProgressBarTrack: {
     height: 6,
     backgroundColor: "rgba(255, 255, 255, 0.3)",
     borderRadius: 3,
-    overflow: "hidden",
     justifyContent: "center",
+    position: "relative",
   },
   videoProgressBarFill: {
     height: "100%",
     backgroundColor: "#FF7A00",
     borderRadius: 3,
+    overflow: "hidden",
+  },
+  videoScrubberKnob: {
+    position: "absolute",
+    top: -4,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: "#FF7A00",
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+    marginLeft: -7,
+    elevation: 3,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.3,
+    shadowRadius: 2,
   },
   videoTimeText: {
     color: "#FFFFFF",

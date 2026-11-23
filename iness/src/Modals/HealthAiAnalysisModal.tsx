@@ -191,33 +191,34 @@ export default function HealthAiAnalysisModal({
                   color={primaryColor}
                 />
               </View>
-              <View>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <Text
-                    style={[
-                      styles.headerTitle,
-                      { color: theme.colors.text },
-                    ]}
-                  >
-                    AI {typeTitle} Analysis
-                  </Text>
-                  <View
-                    style={[
-                      styles.aiPill,
-                      { backgroundColor: primaryColor },
-                    ]}
-                  >
-                    <Text style={styles.aiPillText}>AI COACH</Text>
-                  </View>
-                </View>
+              <View style={{ flex: 1 }}>
                 <Text
                   style={[
-                    styles.headerSubtitle,
-                    { color: theme.colors.textSecondary },
+                    styles.headerTitle,
+                    { color: theme.colors.text },
                   ]}
+                  numberOfLines={1}
                 >
-                  Personalized performance & recovery insights
+                  AI {typeTitle} Insights
                 </Text>
+                {data.remainingCount !== undefined && (
+                  <View style={{ flexDirection: "row", alignItems: "center", marginTop: 2 }}>
+                    <Ionicons
+                      name="sparkles"
+                      size={11}
+                      color={primaryColor}
+                      style={{ marginRight: 4 }}
+                    />
+                    <Text
+                      style={[
+                        styles.quotaText,
+                        { color: theme.colors.textSecondary },
+                      ]}
+                    >
+                      {data.remainingCount} of {data.dailyLimit || 2} analyses left today
+                    </Text>
+                  </View>
+                )}
               </View>
             </View>
 
@@ -242,7 +243,7 @@ export default function HealthAiAnalysisModal({
                   hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                   accessibilityLabel="View AI Analysis History"
                 >
-                  <Ionicons name="time-outline" size={17} color={primaryColor} />
+                  <Ionicons name="time-outline" size={16} color={primaryColor} />
                   <Text style={[styles.historyHeaderBtnText, { color: primaryColor }]}>
                     History
                   </Text>
@@ -261,34 +262,6 @@ export default function HealthAiAnalysisModal({
               </TouchableOpacity>
             </View>
           </View>
-
-          {/* Quota Banner */}
-          {data.remainingCount !== undefined && (
-            <View
-              style={[
-                styles.quotaBanner,
-                { backgroundColor: theme.colors.backgroundSecondary },
-              ]}
-            >
-              <Ionicons
-                name="sparkles"
-                size={14}
-                color={primaryColor}
-                style={{ marginRight: 6 }}
-              />
-              <Text
-                style={[
-                  styles.quotaText,
-                  { color: theme.colors.textSecondary },
-                ]}
-              >
-                Daily AI quota:{" "}
-                <Text style={{ fontWeight: "700", color: theme.colors.text }}>
-                  {data.remainingCount} of {data.dailyLimit || 2} analyses left today
-                </Text>
-              </Text>
-            </View>
-          )}
 
           {/* Scrollable Content */}
           <ScrollView
@@ -889,17 +862,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  quotaBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginHorizontal: 20,
-    marginBottom: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-  },
   quotaText: {
-    fontSize: 12,
+    fontSize: 11.5,
   },
   scrollBody: {
     paddingHorizontal: 20,
@@ -907,9 +871,10 @@ const styles = StyleSheet.create({
   },
   headlineCard: {
     borderRadius: 18,
-    padding: 16,
+    padding: 18,
     borderWidth: 1,
-    marginBottom: 14,
+    marginTop: 6,
+    marginBottom: 16,
   },
   scoreRow: {
     flexDirection: "row",

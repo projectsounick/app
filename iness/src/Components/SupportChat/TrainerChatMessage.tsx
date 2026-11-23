@@ -11,13 +11,17 @@ const TrainerChatMessage: React.FC<ChatMessageBubbleProps> = ({
   index,
   setSelectedImage,
   setImageModalVisible,
+  viewerRole = "trainer",
 }) => {
   const theme = useGlobalTheme();
   const { isDark } = useTheme();
   const styles = getStyles(theme, isDark);
 
-  // For trainer/admin view: trainer messages on right, user messages on left
-  const isTrainerMessage = item.role === "trainer";
+  // When viewer is user: user messages are on the right (sent), trainer/admin on the left
+  // When viewer is trainer/admin: trainer/admin messages are on the right (sent), user on the left
+  const isMyMessage = viewerRole === "user"
+    ? item.role === "user"
+    : (item.role === "trainer" || item.role === "admin");
 
   // Format date - handle both ISO strings and Date strings
   const formatDate = (dateString: string) => {
@@ -58,7 +62,7 @@ const TrainerChatMessage: React.FC<ChatMessageBubbleProps> = ({
         <Text
           key={`link-${match.index}`}
           style={{
-            color: isTrainerMessage ? "#FFD700" : theme.colors.secondPrimary,
+            color: isMyMessage ? "#FFD700" : theme.colors.secondPrimary,
             textDecorationLine: "underline",
             fontWeight: "600" as "600",
           }}
@@ -92,15 +96,15 @@ const TrainerChatMessage: React.FC<ChatMessageBubbleProps> = ({
       style={[
         styles.container,
         {
-          alignSelf: isTrainerMessage ? "flex-end" : "flex-start",
-          alignItems: isTrainerMessage ? "flex-end" : "flex-start",
+          alignSelf: isMyMessage ? "flex-end" : "flex-start",
+          alignItems: isMyMessage ? "flex-end" : "flex-start",
         },
       ]}
     >
       <View
         style={[
           styles.bubble,
-          isTrainerMessage ? styles.trainerBubble : styles.userBubble,
+          isMyMessage ? styles.trainerBubble : styles.userBubble,
         ]}
       >
         {/* Text Content */}
@@ -108,7 +112,7 @@ const TrainerChatMessage: React.FC<ChatMessageBubbleProps> = ({
           <Text
             style={[
               styles.messageText,
-              { color: isTrainerMessage ? theme.colors.textWhite : theme.colors.text },
+              { color: isMyMessage ? theme.colors.textWhite : theme.colors.text },
             ]}
           >
             {renderTextWithLinks(item.content.replace(/\\n/g, "\n"))}
@@ -127,7 +131,7 @@ const TrainerChatMessage: React.FC<ChatMessageBubbleProps> = ({
                 styles.attachmentContainer,
                 {
                   marginTop: item.content ? 10 : 0,
-                  backgroundColor: isTrainerMessage
+                  backgroundColor: isMyMessage
                     ? "rgba(255,255,255,0.15)"
                     : (isDark ? theme.colors.backgroundCard : theme.colors.backgroundSecondary),
                 },
@@ -150,12 +154,12 @@ const TrainerChatMessage: React.FC<ChatMessageBubbleProps> = ({
                   <Ionicons
                     name="document-attach"
                     size={18}
-                    color={isTrainerMessage ? theme.colors.textWhite : theme.colors.secondPrimary}
+                    color={isMyMessage ? theme.colors.textWhite : theme.colors.secondPrimary}
                   />
                   <Text
                     style={[
                       styles.fileText,
-                      { color: isTrainerMessage ? theme.colors.textWhite : theme.colors.text },
+                      { color: isMyMessage ? theme.colors.textWhite : theme.colors.text },
                     ]}
                     numberOfLines={1}
                   >
@@ -171,7 +175,7 @@ const TrainerChatMessage: React.FC<ChatMessageBubbleProps> = ({
         <Text
           style={[
             styles.dateText,
-            { color: isTrainerMessage ? "rgba(255,255,255,0.8)" : theme.colors.textMuted },
+            { color: isMyMessage ? "rgba(255,255,255,0.8)" : theme.colors.textMuted },
           ]}
         >
           {formatDate(item.date)}

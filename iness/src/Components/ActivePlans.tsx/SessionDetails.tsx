@@ -809,13 +809,15 @@ const TabbedSessionDetails = ({
           {/* Action button / banner navigating to same sessionWorkoutTracking screen */}
           <TouchableOpacity
             onPress={() => {
+              const rawTId = (session as any).trainerId?._id || session.trainerId || (session as any).trainer?._id || "";
+              const safeTId = typeof rawTId === "object" ? String((rawTId as any)._id || rawTId) : String(rawTId);
               safeRouter.navigate({
                 pathname: "/dashboard/sessionWorkoutTracking" as any,
                 params: {
                   sessionId: session._id,
                   sessionDate: session.sessionDate,
                   trainerName: session.trainer?.name || "",
-                  trainerId: session.trainerId || session.trainer?._id || "",
+                  trainerId: safeTId,
                 },
               });
             }}
