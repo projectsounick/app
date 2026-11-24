@@ -48,10 +48,10 @@ export function isHealthKitInitialized(): boolean {
 // ============================================
 
 /**
- * Check if HealthKit is available on this device
+ * Check if HealthKit is available on this device (iPhone only; disabled on iPad)
  */
 export function isHealthKitAvailable(): boolean {
-  return Platform.OS === "ios";
+  return Platform.OS === "ios" && !Platform.isPad;
 }
 
 /**

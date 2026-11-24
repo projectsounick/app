@@ -65,12 +65,16 @@ export default function RootLayout() {
       SplashScreen.hideAsync();
 
       // Safe defaultProps set
-      (Text as any).defaultProps = {
-        ...(Text as any).defaultProps,
-        style: {
-          fontFamily: "Satoshi-Regular",
-        },
-      };
+      try {
+        (Text as any).defaultProps = {
+          ...(Text as any).defaultProps,
+          style: {
+            fontFamily: "Satoshi-Regular",
+          },
+        };
+      } catch {
+        // Ignore defaultProps mutation error in newer React versions
+      }
     }
     // ✅ Only check user once after fonts are loaded and layout is ready
     const checkUser = async () => {
