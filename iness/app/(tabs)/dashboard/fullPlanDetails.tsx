@@ -19,6 +19,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import TrainerShimmer from "@/src/modules/Shimmer/TrainerShimmer";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
+import DietPlanBottomSheet from "@/src/Modals/PdfBottomSheet";
 
 const FullPlanDetails = () => {
   const theme = useGlobalTheme();
@@ -134,6 +135,11 @@ const FullPlanDetails = () => {
   const totalSessions = sessions.length;
   const [activeTab, setActiveTab] = useState<any>("info");
   const [downloading, setDownloading] = useState(false);
+  const [dietModalVisible, setDietModalVisible] = useState(false);
+
+  const openDietPlan = () => {
+    setDietModalVisible(true);
+  };
 
   const downloadDietPlan = async (url: string) => {
     try {
@@ -294,25 +300,23 @@ const FullPlanDetails = () => {
                     </View>
                   </View>
                 </View>
-                {selectedSession?.activePlanDetails?.dietPlanUrl && (
+                {(selectedSession?.activePlanDetails?.dietPlanUrl || selectedPlanOrService?.plan?.dietPlanId || selectedPlanOrService?.dietPlanDetails || selectedPlanOrService?.dietPlanUrl) && (
                   <TouchableOpacity
-                    onPress={() =>
-                      downloadDietPlan(selectedSession.activePlanDetails.dietPlanUrl)
-                    }
-                    disabled={downloading}
+                    onPress={openDietPlan}
                     activeOpacity={0.8}
                     style={{
                       backgroundColor: "#E8F5E9",
-                      paddingHorizontal: 6,
-                      paddingVertical: 5,
+                      paddingHorizontal: 8,
+                      paddingVertical: 6,
                       borderRadius: 8,
                       flexDirection: "row",
                       alignItems: "center",
                       gap: 4,
                       borderWidth: 1,
                       borderColor: "#67C694",
-                      opacity: downloading ? 0.7 : 1,
                     }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open Diet Plan"
                   >
                     <Text
                       style={{
@@ -321,10 +325,10 @@ const FullPlanDetails = () => {
                         fontSize: theme.fontSizes.small,
                       }}
                     >
-                      {downloading ? "Downloading..." : "Diet Plan"}
+                      Diet Plan
                     </Text>
                     <Ionicons
-                      name={downloading ? "hourglass-outline" : "cloud-download-outline"}
+                      name="document-text-outline"
                       size={14}
                       color="#2F8C62"
                     />
@@ -907,25 +911,23 @@ const FullPlanDetails = () => {
                       </View>
                     </View>
                   </View>
-                  {selectedSession?.activePlanDetails?.dietPlanUrl && (
+                  {(selectedSession?.activePlanDetails?.dietPlanUrl || selectedPlanOrService?.plan?.dietPlanId || selectedPlanOrService?.dietPlanDetails || selectedPlanOrService?.dietPlanUrl) && (
                     <TouchableOpacity
-                      onPress={() =>
-                        downloadDietPlan(selectedSession.activePlanDetails.dietPlanUrl)
-                      }
-                      disabled={downloading}
+                      onPress={openDietPlan}
                       activeOpacity={0.8}
                       style={{
                         backgroundColor: "#E8F5E9",
-                        paddingHorizontal: 6,
-                        paddingVertical: 5,
+                        paddingHorizontal: 8,
+                        paddingVertical: 6,
                         borderRadius: 8,
                         flexDirection: "row",
                         alignItems: "center",
                         gap: 4,
                         borderWidth: 1,
                         borderColor: "#67C694",
-                        opacity: downloading ? 0.7 : 1,
                       }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Open Diet Plan"
                     >
                       <Text
                         style={{
@@ -934,10 +936,10 @@ const FullPlanDetails = () => {
                           fontSize: theme.fontSizes.small,
                         }}
                       >
-                        {downloading ? "Downloading..." : "Diet Plan"}
+                        Diet Plan
                       </Text>
                       <Ionicons
-                        name={downloading ? "hourglass-outline" : "cloud-download-outline"}
+                        name="document-text-outline"
                         size={14}
                         color="#2F8C62"
                       />
@@ -1375,6 +1377,11 @@ const FullPlanDetails = () => {
               message={snackbarMessage}
               onDismiss={() => setSnackbarOpen(false)}
               bgColor="#FFFFFF"
+            />
+
+            <DietPlanBottomSheet
+              visible={dietModalVisible}
+              onClose={() => setDietModalVisible(false)}
             />
           </>
         )}

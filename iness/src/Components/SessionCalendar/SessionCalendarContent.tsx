@@ -289,241 +289,264 @@ function SessionCalendarContent({
         )}
 
         {/* Workout Assigned Section */}
-        {Array.isArray(session.workouts) && session.workouts.length > 0 && (
-          <View
-            style={{
-              backgroundColor: isDark
-                ? theme.colors.backgroundCard
-                : "#F8F5FF",
-              borderRadius: 14,
-              padding: 12,
-              marginBottom: 12,
-              borderWidth: 1,
-              borderColor: isDark ? theme.colors.border : "#EAE0FF",
-            }}
-          >
+        {Array.isArray(session.workouts) && session.workouts.length > 0 && (() => {
+          const workoutCount = session.workouts.length;
+          const completedExercisesInWorkouts = session.workouts.filter((w: any) => Boolean(w.isComplete)).length;
+          const isAllWorkoutsMarked = workoutCount > 0 && completedExercisesInWorkouts === workoutCount;
+
+          const progressRecord = session.workoutProgress;
+          const progressPercent = typeof progressRecord?.completionPercentage === "number"
+            ? progressRecord.completionPercentage
+            : (workoutCount > 0 ? Math.round((completedExercisesInWorkouts / workoutCount) * 100) : 0);
+
+          const isWorkoutCompleted = Boolean(
+            progressRecord?.isFullyCompleted ||
+            progressPercent === 100 ||
+            isAllWorkoutsMarked ||
+            session.sessionStatus === "completed"
+          );
+
+          const isWorkoutPartial = !isWorkoutCompleted && (
+            (progressRecord?.completionPercentage && progressRecord.completionPercentage > 0) ||
+            completedExercisesInWorkouts > 0
+          );
+
+          return (
             <View
               style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                marginBottom: 8,
+                backgroundColor: isDark
+                  ? theme.colors.backgroundCard
+                  : "#F8F5FF",
+                borderRadius: 14,
+                padding: 12,
+                marginBottom: 12,
+                borderWidth: 1,
+                borderColor: isDark ? theme.colors.border : "#EAE0FF",
               }}
             >
-              <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
-                <View
-                  style={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: 14,
-                    backgroundColor: theme.colors.secondPrimary,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    marginRight: 8,
-                  }}
-                >
-                  <MaterialCommunityIcons
-                    name="dumbbell"
-                    size={16}
-                    color="#FFFFFF"
-                  />
-                </View>
-                <Text
-                  style={{
-                    fontSize: theme.fontSizes.regularSmall,
-                    fontWeight: "700",
-                    color: theme.colors.text,
-                    fontFamily: theme.fonts.bold,
-                    flex: 1,
-                  }}
-                  numberOfLines={1}
-                >
-                  Assigned Workout ({session.workouts.length} exercises)
-                </Text>
-              </View>
-
-              {session.workoutProgress?.isFullyCompleted || session.workoutProgress?.completionPercentage === 100 || session.sessionStatus === "completed" ? (
-                <View
-                  style={{
-                    backgroundColor: "#E8F5E9",
-                    paddingHorizontal: 8,
-                    paddingVertical: 3,
-                    borderRadius: 10,
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: "#2E7D32",
-                      fontSize: 11,
-                      fontWeight: "700",
-                    }}
-                  >
-                    ✓ Completed
-                  </Text>
-                </View>
-              ) : session.workoutProgress?.completionPercentage > 0 ? (
-                <View
-                  style={{
-                    backgroundColor: "#FFF3E0",
-                    paddingHorizontal: 8,
-                    paddingVertical: 3,
-                    borderRadius: 10,
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: "#E65100",
-                      fontSize: 11,
-                      fontWeight: "700",
-                    }}
-                  >
-                    {session.workoutProgress.completionPercentage}% Done
-                  </Text>
-                </View>
-              ) : (
-                <View
-                  style={{
-                    backgroundColor: "#EDE7F6",
-                    paddingHorizontal: 8,
-                    paddingVertical: 3,
-                    borderRadius: 10,
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: theme.colors.secondPrimary,
-                      fontSize: 11,
-                      fontWeight: "600",
-                    }}
-                  >
-                    Pending
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            {session.workoutProgress?.isFullyCompleted || session.workoutProgress?.completionPercentage === 100 || session.sessionStatus === "completed" ? (
-              <TouchableOpacity
-                onPress={() => {
-                  onClose();
-                  const rawTId = (session as any).trainerId?._id || session.trainerId || (session as any).trainer?._id || "";
-                  const safeTId = typeof rawTId === "object" ? String((rawTId as any)._id || rawTId) : String(rawTId);
-                  safeRouter.navigate({
-                    pathname: "/dashboard/sessionWorkoutTracking" as any,
-                    params: {
-                      sessionId: session._id,
-                      sessionDate: session.sessionDate,
-                      trainerName: session.trainer?.name || "",
-                      trainerId: safeTId,
-                    },
-                  });
-                }}
-                activeOpacity={0.85}
+              <View
                 style={{
-                  backgroundColor: isDark ? "rgba(46, 125, 50, 0.2)" : "#E8F5E9",
-                  borderColor: isDark ? "#2E7D32" : "#A5D6A7",
-                  borderWidth: 1.5,
-                  borderRadius: 12,
-                  paddingVertical: 12,
-                  paddingHorizontal: 14,
-                  marginTop: 6,
                   flexDirection: "row",
                   alignItems: "center",
                   justifyContent: "space-between",
+                  marginBottom: 8,
                 }}
-                accessibilityRole="button"
-                accessibilityLabel="Workout Completed banner"
               >
                 <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
                   <View
                     style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 16,
-                      backgroundColor: "#2E7D32",
+                      width: 28,
+                      height: 28,
+                      borderRadius: 14,
+                      backgroundColor: theme.colors.secondPrimary,
                       alignItems: "center",
                       justifyContent: "center",
-                      marginRight: 10,
+                      marginRight: 8,
                     }}
                   >
-                    <Ionicons name="checkmark-done" size={18} color="#FFFFFF" />
+                    <MaterialCommunityIcons
+                      name="dumbbell"
+                      size={16}
+                      color="#FFFFFF"
+                    />
                   </View>
-                  <View style={{ flex: 1 }}>
+                  <Text
+                    style={{
+                      fontSize: theme.fontSizes.regularSmall,
+                      fontWeight: "700",
+                      color: theme.colors.text,
+                      fontFamily: theme.fonts.bold,
+                      flex: 1,
+                    }}
+                    numberOfLines={1}
+                  >
+                    Assigned Workout ({workoutCount} exercises)
+                  </Text>
+                </View>
+
+                {isWorkoutCompleted ? (
+                  <View
+                    style={{
+                      backgroundColor: "#E8F5E9",
+                      paddingHorizontal: 8,
+                      paddingVertical: 3,
+                      borderRadius: 10,
+                    }}
+                  >
                     <Text
                       style={{
-                        color: isDark ? "#81C784" : "#1B5E20",
-                        fontSize: theme.fontSizes.regularSmall,
-                        fontFamily: theme.fonts.bold,
+                        color: "#2E7D32",
+                        fontSize: 11,
                         fontWeight: "700",
                       }}
                     >
-                      Workout Completed 🎉
-                    </Text>
-                    <Text
-                      style={{
-                        color: isDark ? theme.colors.textSecondary : "#2E7D32",
-                        fontSize: 11,
-                        fontFamily: theme.fonts.regular,
-                        marginTop: 1,
-                      }}
-                    >
-                      {session.workoutProgress?.totalExercises || (session.workouts?.length || 0)} exercises finished • Tap to review
+                      ✓ Completed
                     </Text>
                   </View>
-                </View>
-                <Ionicons
-                  name="chevron-forward"
-                  size={18}
-                  color={isDark ? "#81C784" : "#2E7D32"}
-                />
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity
-                onPress={() => {
-                  onClose();
-                  const rawTId = (session as any).trainerId?._id || session.trainerId || (session as any).trainer?._id || "";
-                  const safeTId = typeof rawTId === "object" ? String((rawTId as any)._id || rawTId) : String(rawTId);
-                  safeRouter.navigate({
-                    pathname: "/dashboard/sessionWorkoutTracking" as any,
-                    params: {
-                      sessionId: session._id,
-                      sessionDate: session.sessionDate,
-                      trainerName: session.trainer?.name || "",
-                      trainerId: safeTId,
-                    },
-                  });
-                }}
-                style={{
-                  backgroundColor: theme.colors.secondPrimary,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  paddingVertical: 10,
-                  borderRadius: 10,
-                  marginTop: 4,
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Track Workout"
-              >
-                <MaterialCommunityIcons
-                  name="clipboard-check-outline"
-                  size={18}
-                  color="#FFFFFF"
-                  style={{ marginRight: 6 }}
-                />
-                <Text
-                  style={{
-                    color: "#FFFFFF",
-                    fontWeight: "700",
-                    fontSize: theme.fontSizes.regularSmall,
+                ) : isWorkoutPartial ? (
+                  <View
+                    style={{
+                      backgroundColor: "#FFF3E0",
+                      paddingHorizontal: 8,
+                      paddingVertical: 3,
+                      borderRadius: 10,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: "#E65100",
+                        fontSize: 11,
+                        fontWeight: "700",
+                      }}
+                    >
+                      {progressPercent}% Done
+                    </Text>
+                  </View>
+                ) : (
+                  <View
+                    style={{
+                      backgroundColor: "#EDE7F6",
+                      paddingHorizontal: 8,
+                      paddingVertical: 3,
+                      borderRadius: 10,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: theme.colors.secondPrimary,
+                        fontSize: 11,
+                        fontWeight: "600",
+                      }}
+                    >
+                      Pending
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              {isWorkoutCompleted ? (
+                <TouchableOpacity
+                  onPress={() => {
+                    onClose();
+                    const rawTId = (session as any).trainerId?._id || session.trainerId || (session as any).trainer?._id || "";
+                    const safeTId = typeof rawTId === "object" ? String((rawTId as any)._id || rawTId) : String(rawTId);
+                    safeRouter.navigate({
+                      pathname: "/dashboard/sessionWorkoutTracking" as any,
+                      params: {
+                        sessionId: session._id,
+                        sessionDate: session.sessionDate,
+                        trainerName: session.trainer?.name || "",
+                        trainerId: safeTId,
+                      },
+                    });
                   }}
+                  activeOpacity={0.85}
+                  style={{
+                    backgroundColor: isDark ? "rgba(46, 125, 50, 0.2)" : "#E8F5E9",
+                    borderColor: isDark ? "#2E7D32" : "#A5D6A7",
+                    borderWidth: 1.5,
+                    borderRadius: 12,
+                    paddingVertical: 12,
+                    paddingHorizontal: 14,
+                    marginTop: 6,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Workout Completed banner"
                 >
-                  Track Workout
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
+                  <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
+                    <View
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 16,
+                        backgroundColor: "#2E7D32",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        marginRight: 10,
+                      }}
+                    >
+                      <Ionicons name="checkmark-done" size={18} color="#FFFFFF" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={{
+                          color: isDark ? "#81C784" : "#1B5E20",
+                          fontSize: theme.fontSizes.regularSmall,
+                          fontFamily: theme.fonts.bold,
+                          fontWeight: "700",
+                        }}
+                      >
+                        Workout Completed 🎉
+                      </Text>
+                      <Text
+                        style={{
+                          color: isDark ? theme.colors.textSecondary : "#2E7D32",
+                          fontSize: 11,
+                          fontFamily: theme.fonts.regular,
+                          marginTop: 1,
+                        }}
+                      >
+                        {session.workoutProgress?.totalExercises || workoutCount} exercises finished • Tap to review
+                      </Text>
+                    </View>
+                  </View>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={18}
+                    color={isDark ? "#81C784" : "#2E7D32"}
+                  />
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  onPress={() => {
+                    onClose();
+                    const rawTId = (session as any).trainerId?._id || session.trainerId || (session as any).trainer?._id || "";
+                    const safeTId = typeof rawTId === "object" ? String((rawTId as any)._id || rawTId) : String(rawTId);
+                    safeRouter.navigate({
+                      pathname: "/dashboard/sessionWorkoutTracking" as any,
+                      params: {
+                        sessionId: session._id,
+                        sessionDate: session.sessionDate,
+                        trainerName: session.trainer?.name || "",
+                        trainerId: safeTId,
+                      },
+                    });
+                  }}
+                  style={{
+                    backgroundColor: theme.colors.secondPrimary,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    paddingVertical: 10,
+                    borderRadius: 10,
+                    marginTop: 4,
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Track Workout"
+                >
+                  <MaterialCommunityIcons
+                    name="clipboard-check-outline"
+                    size={18}
+                    color="#FFFFFF"
+                    style={{ marginRight: 6 }}
+                  />
+                  <Text
+                    style={{
+                      color: "#FFFFFF",
+                      fontWeight: "700",
+                      fontSize: theme.fontSizes.regularSmall,
+                    }}
+                  >
+                    Track Workout
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          );
+        })()}
 
         <TouchableOpacity
           onPress={() => {

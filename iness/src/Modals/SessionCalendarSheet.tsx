@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { View, Modal, TouchableOpacity, StyleSheet } from "react-native";
 import { useSelector } from "react-redux";
 import { RootState } from "@/store";
@@ -8,6 +8,7 @@ import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
 import SessionCalendarContent from "@/src/Components/SessionCalendar/SessionCalendarContent";
 import FeedbackModal from "@/src/Modals/SessionFeedbackModal";
 import { Session } from "@/src/interfaces/sessionInterface";
+import eventBus from "@/event";
 
 interface SessionCalendarSheetProps {
   isVisible: boolean;
@@ -40,6 +41,22 @@ function SessionCalendarSheet({
   const { data: sessionData, loading, error, fetchData } = useGetDataHook(
     sessionService.getSessions
   );
+
+  useEffect(() => {
+    if (isVisible) {
+      void fetchData();
+    }
+  }, [isVisible]);
+
+  useEffect(() => {
+    const handleRefresh = () => {
+      void fetchData();
+    };
+    eventBus.on("session-workout-updated", handleRefresh);
+    return () => {
+      eventBus.off("session-workout-updated", handleRefresh);
+    };
+  }, [fetchData]);
 
   const handleOpenFeedback = (show: boolean) => {
     // Only toggle internal feedback modal inside this sheet's view tree

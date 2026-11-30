@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { DietPlanDetails, DietPlan } from "@/src/interfaces/planInterface";
-import DietPlanDetailsModal from "@/src/Modals/DietPlanDetailsModal";
+import DietPlanBottomSheet from "@/src/Modals/PdfBottomSheet";
 import { useGlobalTheme } from "@/src/Theme/ThemeContext";
 
 interface PlanCardProps {
@@ -273,12 +273,9 @@ const CurrentPlanCard: React.FC<PlanCardProps> = ({
 
       {/* Diet Plan Modal */}
       {type === "diet" && (
-        <DietPlanDetailsModal
+        <DietPlanBottomSheet
           visible={modalVisible}
           onClose={() => setModalVisible(false)}
-          dietPlan={dietPlanDetails || null}
-          dietPlanUrl={dietPlanUrl}
-          dietPlanAssignDate={dietPlanAssignDate}
         />
       )}
     </TouchableOpacity>

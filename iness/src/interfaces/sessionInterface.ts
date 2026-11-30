@@ -51,6 +51,18 @@ export interface Session {
   updatedAt: string;
   userId: string;
   workouts: SessionWorkout[];
+  workoutProgress?: {
+    isFullyCompleted?: boolean;
+    completionPercentage?: number;
+    completedCount?: number;
+    totalExercises?: number;
+    exerciseProgress?: Array<{
+      workoutId: string;
+      exercise: string;
+      isCompleted: boolean;
+      completedAt?: string;
+    }>;
+  };
 }
 export interface SessionState {
   sessions: Session[];

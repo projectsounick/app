@@ -23,6 +23,7 @@ import { asyncStorageUtils } from "@/utils/asyncStorageUtils";
 import { captureRef } from "react-native-view-shot";
 import * as Sharing from "expo-sharing";
 import { LinearGradient } from "expo-linear-gradient";
+import eventBus from "@/event";
 
 interface ExerciseItem {
   _id: string;
@@ -182,6 +183,7 @@ export default function SessionWorkoutTrackingScreen() {
       if (res?.success && res.data) {
         setProgress(res.data);
       }
+      eventBus.emit("session-workout-updated", { sessionId, workoutId, isCompleted: newVal });
     } catch (err) {
       console.error("Failed to persist exercise completion:", err);
     }
@@ -205,6 +207,7 @@ export default function SessionWorkoutTrackingScreen() {
 
         // Award streak for completing workout
         awardWorkoutStreak();
+        eventBus.emit("session-workout-updated", { sessionId, isCompleted: true });
 
         Alert.alert(
           "Workout Completed! 🎉",

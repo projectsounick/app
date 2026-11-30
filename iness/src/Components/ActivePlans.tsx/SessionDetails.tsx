@@ -662,9 +662,25 @@ const TabbedSessionDetails = ({
 
     const workouts = selectedSession.workouts;
     const session = selectedSession;
+    const totalWorkoutCount = workouts.length;
+    const completedWorkoutsCount = workouts.filter((w: any) => Boolean(w.isComplete)).length;
+    const isAllWorkoutsMarked = totalWorkoutCount > 0 && completedWorkoutsCount === totalWorkoutCount;
+
+    const progressRecord = (session as any).workoutProgress;
+    const progressPercent = typeof progressRecord?.completionPercentage === "number"
+      ? progressRecord.completionPercentage
+      : (totalWorkoutCount > 0 ? Math.round((completedWorkoutsCount / totalWorkoutCount) * 100) : 0);
+
     const isCompleted = Boolean(
-      (session as any).workoutProgress?.isFullyCompleted ||
-      (session as any).workoutProgress?.completionPercentage === 100
+      progressRecord?.isFullyCompleted ||
+      progressPercent === 100 ||
+      isAllWorkoutsMarked ||
+      session.sessionStatus === "completed"
+    );
+
+    const isPartial = !isCompleted && (
+      (progressRecord?.completionPercentage && progressRecord.completionPercentage > 0) ||
+      completedWorkoutsCount > 0
     );
 
     return (
@@ -727,10 +743,10 @@ const TabbedSessionDetails = ({
                   marginTop: 2,
                 }}
               >
-                {workouts.length} exercise{workouts.length > 1 ? "s" : ""} assigned
+                {workouts.length} exercise{workouts.length > 1 ? "s" : ""} assigned • {isCompleted ? "Completed" : isPartial ? `${progressPercent}% Done` : "Pending"}
               </Text>
             </View>
-            {isCompleted && (
+            {isCompleted ? (
               <View
                 style={{
                   backgroundColor: "#E8F5E9",
@@ -743,55 +759,115 @@ const TabbedSessionDetails = ({
                   ✓ Completed
                 </Text>
               </View>
+            ) : isPartial ? (
+              <View
+                style={{
+                  backgroundColor: "#FFF3E0",
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 10,
+                }}
+              >
+                <Text style={{ color: "#E65100", fontSize: 11, fontWeight: "700" }}>
+                  {progressPercent}% Done
+                </Text>
+              </View>
+            ) : (
+              <View
+                style={{
+                  backgroundColor: "#EDE7F6",
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 10,
+                }}
+              >
+                <Text style={{ color: theme.colors.secondPrimary, fontSize: 11, fontWeight: "600" }}>
+                  Pending
+                </Text>
+              </View>
             )}
           </View>
 
           {/* Exercise items preview */}
           <View style={{ marginBottom: 20 }}>
-            {workouts.slice(0, 4).map((w: any, idx: number) => (
-              <View
-                key={w._id || idx}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  paddingVertical: 8,
-                  borderBottomWidth: idx < Math.min(workouts.length, 4) - 1 ? 1 : 0,
-                  borderBottomColor: isDark ? theme.colors.border : "#F0F0F0",
-                }}
-              >
+            {workouts.slice(0, 4).map((w: any, idx: number) => {
+              const exerciseProg = progressRecord?.exerciseProgress?.find(
+                (p: any) => String(p.workoutId) === String(w._id)
+              );
+              const exerciseDone = Boolean(exerciseProg ? exerciseProg.isCompleted : w.isComplete || isCompleted);
+
+              return (
                 <View
+                  key={w._id || idx}
                   style={{
-                    width: 22,
-                    height: 22,
-                    borderRadius: 11,
-                    backgroundColor: isDark ? theme.colors.backgroundCard : "#EDE7F6",
+                    flexDirection: "row",
                     alignItems: "center",
-                    justifyContent: "center",
-                    marginRight: 10,
+                    paddingVertical: 8,
+                    borderBottomWidth: idx < Math.min(workouts.length, 4) - 1 ? 1 : 0,
+                    borderBottomColor: isDark ? theme.colors.border : "#F0F0F0",
                   }}
                 >
-                  <Text style={{ fontSize: 11, color: theme.colors.secondPrimary, fontWeight: "700" }}>
-                    {idx + 1}
+                  <View
+                    style={{
+                      width: 22,
+                      height: 22,
+                      borderRadius: 11,
+                      backgroundColor: exerciseDone
+                        ? isDark ? "rgba(46, 125, 50, 0.3)" : "#E8F5E9"
+                        : isDark ? theme.colors.backgroundCard : "#EDE7F6",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      marginRight: 10,
+                    }}
+                  >
+                    {exerciseDone ? (
+                      <Ionicons name="checkmark" size={13} color="#2E7D32" />
+                    ) : (
+                      <Text style={{ fontSize: 11, color: theme.colors.secondPrimary, fontWeight: "700" }}>
+                        {idx + 1}
+                      </Text>
+                    )}
+                  </View>
+                  <Text
+                    style={{
+                      flex: 1,
+                      color: exerciseDone ? (isDark ? "#81C784" : "#2E7D32") : theme.colors.text,
+                      fontSize: theme.fontSizes.small,
+                      fontFamily: theme.fonts.medium,
+                      textDecorationLine: exerciseDone ? "line-through" : "none",
+                    }}
+                    numberOfLines={1}
+                  >
+                    {w.exercise}
                   </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    {(w.sets !== undefined || w.reps !== undefined) && (
+                      <Text style={{ color: theme.colors.textSecondary, fontSize: 12 }}>
+                        {w.sets ? `${w.sets}s` : ""}{w.sets && w.reps ? " × " : ""}{w.reps ? `${w.reps}r` : ""}
+                      </Text>
+                    )}
+                    <View
+                      style={{
+                        backgroundColor: exerciseDone ? "#E8F5E9" : isDark ? theme.colors.backgroundCard : "#F5F5F5",
+                        paddingHorizontal: 6,
+                        paddingVertical: 2,
+                        borderRadius: 6,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 10,
+                          fontWeight: "600",
+                          color: exerciseDone ? "#2E7D32" : theme.colors.textSecondary,
+                        }}
+                      >
+                        {exerciseDone ? "Done" : "Pending"}
+                      </Text>
+                    </View>
+                  </View>
                 </View>
-                <Text
-                  style={{
-                    flex: 1,
-                    color: theme.colors.text,
-                    fontSize: theme.fontSizes.small,
-                    fontFamily: theme.fonts.medium,
-                  }}
-                  numberOfLines={1}
-                >
-                  {w.exercise}
-                </Text>
-                {(w.sets !== undefined || w.reps !== undefined) && (
-                  <Text style={{ color: theme.colors.textSecondary, fontSize: 12 }}>
-                    {w.sets ? `${w.sets}s` : ""}{w.sets && w.reps ? " × " : ""}{w.reps ? `${w.reps}r` : ""}
-                  </Text>
-                )}
-              </View>
-            ))}
+              );
+            })}
             {workouts.length > 4 && (
               <Text
                 style={{
