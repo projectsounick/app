@@ -55,34 +55,10 @@ const PromoVideoModal = () => {
     }
   }, []);
 
-  // Check for promotional video quickly on screen mount
+  // Do not auto-play promotional video on mount to prevent blocking touch gestures and audio leaks
   useEffect(() => {
-    let isMounted = true;
-    const checkForVideo = async () => {
-      try {
-        const video = await promotionalVideoService.checkForPromotionalVideo();
-
-        if (isMounted && video) {
-          setCurrentVideo(video);
-          setVideoUrl(video.url);
-          setIsPlaying(true);
-          setShowModal(true);
-        } else if (isMounted) {
-          setLoading(false);
-        }
-      } catch (err) {
-        console.error("Error checking for promotional video:", err);
-        if (isMounted) setLoading(false);
-      }
-    };
-
-    // 400ms delay to let the initial dashboard screen paint smoothly first
-    checkTimerRef.current = setTimeout(() => {
-      checkForVideo();
-    }, 400);
-
+    // Disabled auto-launch on mount to avoid freezing Home screen and crashing iOS modal hierarchy
     return () => {
-      isMounted = false;
       if (checkTimerRef.current) {
         clearTimeout(checkTimerRef.current);
       }

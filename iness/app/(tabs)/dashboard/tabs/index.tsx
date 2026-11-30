@@ -18,7 +18,6 @@ import BlogSliderCard from "@/src/modules/BlogSliderCard";
 import { trackService } from "@/src/services/track.service";
 
 import NotificationPermissionModal from "@/src/Modals/NotificationPermissionModal";
-import VideoPromotionModal from "@/src/Modals/VideoPromotionModal";
 
 
 
@@ -26,7 +25,6 @@ import VideoPromotionModal from "@/src/Modals/VideoPromotionModal";
 import InfoCarousel from "@/src/modules/AdvirtisementCarraousel";
 
 import HomeShimmer from "@/src/modules/Shimmer/HomeShimmer";
-import HealthReportUploader from "@/src/modules/UploadReportPdf";
 import OffersCards from "@/src/modules/OfferCard";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import SmallHeader from "@/src/modules/SmallHeader";
@@ -367,7 +365,6 @@ const YourComponent = () => {
       )}
 
       <NotificationPermissionModal />
-      <VideoPromotionModal />
 
       {streakModalShow ? (
         <Modal

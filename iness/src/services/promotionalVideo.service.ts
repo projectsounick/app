@@ -17,7 +17,7 @@ const JSON_URL = "https://inessstorage.blob.core.windows.net/iness-public/promot
 export const DEFAULT_PROMOTIONAL_VIDEOS: PromotionalVideoItem[] = [
   {
     url: "https://inessstorage.blob.core.windows.net/manual/IMG_9178.MP4",
-    active: true,
+    active: false,
     number: 1,
   },
 ];

@@ -33,7 +33,10 @@ export default function NotificationPermissionBottomSheet() {
   const slideAnim = useRef(new Animated.Value(height)).current;
 
   useEffect(() => {
-    checkAndShowModal();
+    const timer = setTimeout(() => {
+      checkAndShowModal();
+    }, 1200);
+    return () => clearTimeout(timer);
   }, []);
 
   useEffect(() => {
