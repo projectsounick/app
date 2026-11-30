@@ -19,6 +19,7 @@ import {
   PromotionalVideoItem,
 } from "../services/promotionalVideo.service";
 import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
+import eventBus from "@/event";
 
 interface PromoVideoModalProps {
   visible?: boolean;
@@ -45,9 +46,9 @@ const PromoVideoModal: React.FC<PromoVideoModalProps> = () => {
     () =>
       videoUrl
         ? {
-            uri: videoUrl,
-            overrideFileExtensionAndroid: "mp4",
-          }
+          uri: videoUrl,
+          overrideFileExtensionAndroid: "mp4",
+        }
         : null,
     [videoUrl]
   );
@@ -143,6 +144,7 @@ const PromoVideoModal: React.FC<PromoVideoModalProps> = () => {
       setIsFullscreen(false);
       stopPlayback(true);
       setShowModal(false);
+      eventBus.emit("promo-video-dismissed");
 
       if (dontShowAgain && currentVideo) {
         await promotionalVideoService.dismissPromotionalVideo(currentVideo.number || 1);
@@ -150,6 +152,7 @@ const PromoVideoModal: React.FC<PromoVideoModalProps> = () => {
     } catch (err) {
       console.error("Error closing promo video modal:", err);
       setShowModal(false);
+      eventBus.emit("promo-video-dismissed");
     }
   };
 

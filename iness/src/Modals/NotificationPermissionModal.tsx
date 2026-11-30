@@ -20,6 +20,7 @@ import Constants from "expo-constants";
 import { asyncStorageUtils } from "@/utils/asyncStorageUtils";
 import { userService } from "../services/user.service";
 import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
+import eventBus from "@/event";
 
 const { height, width } = Dimensions.get("window");
 const MODAL_DISMISSED_FLAG_KEY = "notificationModalDismissed";
@@ -33,10 +34,23 @@ export default function NotificationPermissionBottomSheet() {
   const slideAnim = useRef(new Animated.Value(height)).current;
 
   useEffect(() => {
+    // Show after either promo video is dismissed or after a 4-second delay if no video
+    const onPromoDismissed = () => {
+      setTimeout(() => {
+        checkAndShowModal();
+      }, 500);
+    };
+
+    eventBus.on("promo-video-dismissed", onPromoDismissed);
+
     const timer = setTimeout(() => {
       checkAndShowModal();
-    }, 1200);
-    return () => clearTimeout(timer);
+    }, 4500);
+
+    return () => {
+      eventBus.off("promo-video-dismissed", onPromoDismissed);
+      clearTimeout(timer);
+    };
   }, []);
 
   useEffect(() => {
