@@ -42,6 +42,16 @@ const PromoVideoModal: React.FC<PromoVideoModalProps> = () => {
   const isFocused = useIsFocused();
   const pathname = usePathname();
 
+  // Safety timeout: dismiss spinner if network is extremely slow (>7s)
+  useEffect(() => {
+    if (showModal && loading) {
+      const timer = setTimeout(() => {
+        setLoading(false);
+      }, 7000);
+      return () => clearTimeout(timer);
+    }
+  }, [showModal, loading]);
+
   const videoSource = useMemo(
     () =>
       videoUrl
