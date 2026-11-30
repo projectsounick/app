@@ -321,14 +321,15 @@ function HealthDashboardContent({
             }
 
             // Update streak in background (fire and forget) - defer significantly
+            // Pass fetched: true so streak count updates in Redux without triggering a competing full-screen modal
             setTimeout(() => {
               createStreak()
                 .then((responseStreak) => {
-                  if (responseStreak.success) {
+                  if (responseStreak.success && responseStreak.data) {
                     // Defer streak Redux update even more
                     setTimeout(() => {
                       requestAnimationFrame(() => {
-                        dispatch(setStreakData(responseStreak.data));
+                        dispatch(setStreakData({ ...responseStreak.data, fetched: true }));
                       });
                     }, 50);
                   }

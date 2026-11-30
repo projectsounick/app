@@ -291,8 +291,8 @@ const ImagePickerButton: React.FC = () => {
       }
       AccessibilityInfo.announceForAccessibility("Transformation media uploaded successfully");
       let responseStreak = await createStreak();
-      if (responseStreak.success) {
-        dispatch(setStreakData(responseStreak.data));
+      if (responseStreak.success && responseStreak.data) {
+        dispatch(setStreakData({ ...responseStreak.data, fetched: true }));
       }
     } catch (err: any) {
       if (err !== "cancel") {

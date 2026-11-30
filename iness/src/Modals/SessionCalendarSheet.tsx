@@ -42,7 +42,8 @@ function SessionCalendarSheet({
   );
 
   const handleOpenFeedback = (show: boolean) => {
-    setShowFeedbackModal(show);
+    // Only toggle internal feedback modal inside this sheet's view tree
+    // to prevent mounting duplicate FeedbackModals in both index.tsx and SessionCalendarSheet.
     setInternalFeedbackModalVisible(show);
   };
 

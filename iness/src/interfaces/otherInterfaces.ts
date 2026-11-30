@@ -76,10 +76,10 @@ export interface Service {
 }
 // Define interface for Streak
 export interface StreakInterface {
-  userId: string;
-  streaks: Date[];
-  totalStreak: number;
-  updatedAt: Date;
+  userId?: string;
+  streaks?: Date[];
+  totalStreak?: number;
+  updatedAt?: Date;
   fetched?: boolean;
 }
 interface StorageAccountDetailsInterface {}

@@ -70,7 +70,9 @@ export default function WeightTrackerBottomSheet({
       });
       if (response.success && response.data) {
         const streakResp = await createStreak();
-        if (streakResp.success) dispatch(setStreakData(streakResp.data));
+        if (streakResp.success && streakResp.data) {
+          dispatch(setStreakData({ ...streakResp.data, fetched: true }));
+        }
         setWeightData((prev) => [...prev, response.data]);
       }
       setNewWeight("");

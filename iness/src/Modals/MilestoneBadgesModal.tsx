@@ -75,13 +75,10 @@ export default function MilestoneBadgesModal({
     }, 300);
   };
 
+  if (!visible) return null;
+
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
       <View style={styles.overlay}>
         <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onClose} />
         <View style={[styles.content, { backgroundColor: theme.colors.background }]}>
@@ -204,7 +201,7 @@ export default function MilestoneBadgesModal({
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </View>
   );
 }
 
