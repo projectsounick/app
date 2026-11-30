@@ -20,6 +20,7 @@ import CustomSnackbar from "@/src/modules/Snackbar";
 import { LoginWrapper } from "@/src/Hoc/LoginWrapper";
 import NormalHeader from "@/src/modules/NormalHeader";
 import dayjs from "dayjs";
+import { clearStoredNotifications } from "@/utils/notificationUtils";
 import {
   handleNotificationNavigation,
   getNotificationIcon,
@@ -111,6 +112,7 @@ function NotificationScreen() {
 
   useEffect(() => {
     fetchNotificationsFromLocal();
+    void clearStoredNotifications().catch(() => {});
     eventBus.emit("clear-notifications");
   }, []);
 

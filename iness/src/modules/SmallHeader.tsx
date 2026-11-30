@@ -98,7 +98,7 @@ export default function SmallHeader({
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      readHeaderData()
+      readHeaderData(true)
         .then((data) => {
           if (!active) return;
           setProfilePic(data.profilePic);
@@ -126,8 +126,10 @@ export default function SmallHeader({
     }
 
     function handleClearNotifications() {
-      if (cachedDataRef.current) cachedDataRef.current.notificationCount = 0;
-      if (active) setNotificationResponseLength(0);
+      if (cachedDataRef.current) {
+        cachedDataRef.current.notificationCount = 0;
+      }
+      setNotificationResponseLength(0);
     }
 
     eventBus.on("notification-received", refreshHeader);
@@ -379,7 +381,13 @@ export default function SmallHeader({
                   position: "relative",
                 }}
                 hitSlop={hitSlop}
-                onPress={() => safeRouter.navigate("/dashboard/notification")}
+                onPress={() => {
+                  if (cachedDataRef.current) {
+                    cachedDataRef.current.notificationCount = 0;
+                  }
+                  setNotificationResponseLength(0);
+                  safeRouter.navigate("/dashboard/notification");
+                }}
                 accessibilityRole="button"
                 accessibilityLabel={`Notifications, ${notificationResponseLength} unread`}
                 accessibilityHint="Opens notifications"

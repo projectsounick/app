@@ -229,7 +229,10 @@ const withAnimatedHeader = (WrappedComponent: React.ComponentType<any>) => {
                   padding: 8,
                   position: "relative",
                 }}
-                onPress={() => safeRouter.navigate("/dashboard/notification")}
+                onPress={() => {
+                  setNotificationResponseLength(0);
+                  safeRouter.navigate("/dashboard/notification");
+                }}
               >
                 <Feather name="bell" size={16} color="#FFFA67" />
                 {notificationResponseLength > 0 ? (

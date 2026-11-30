@@ -178,6 +178,14 @@ export const deleteNotificationByIndex = async (indexToDelete: number) => {
   }
 };
 
+export const clearStoredNotifications = async (): Promise<void> => {
+  try {
+    await AsyncStorage.removeItem(STORAGE_KEY);
+  } catch (error) {
+    console.error("❌ Failed to clear stored notifications:", error);
+  }
+};
+
 /// Function for storing pending navigation from notification tap (when app is closed)
 const PENDING_NAVIGATION_KEY = "pending_notification_navigation";
 const NAVIGATION_PROCESSING_KEY = "navigation_processing"; // Flag to prevent multiple navigations
