@@ -949,10 +949,12 @@ export default function MealLogFlowModal({
         setActiveJobId(null);
 
         // Update the user's main daily active streak!
+        // Pass fetched: true so Redux updates the count without triggering a simultaneous
+        // full-screen modal while MealLogFlowModal is closing (which causes UIKit touch locks on iOS).
         try {
           const streakResp = await createStreak();
           if (streakResp.success && streakResp.data) {
-            dispatch(setStreakData(streakResp.data));
+            dispatch(setStreakData({ ...streakResp.data, fetched: true }));
             eventBus.emit("streak-updated", streakResp.data);
           }
         } catch (streakErr) {
@@ -962,7 +964,6 @@ export default function MealLogFlowModal({
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         eventBus.emit("meal-logged", response.data);
         eventBus.emit("meal-job-dismissed");
-        onMealSaved?.();
         Alert.alert(
           "Meal Logged! 🎉",
           `${mealName} saved successfully to your nutrition diary.`,
