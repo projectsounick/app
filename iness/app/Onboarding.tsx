@@ -33,6 +33,7 @@ import OnboardingDOB from "@/components/Onboarding/OnboardingDOB";
 import OnboardingphoneNumber from "@/components/Onboarding/OnboardingPhoneNumber";
 import InfoModal from "@/components/Onboarding/Information";
 import { useGlobalTheme } from "@/src/Theme/ThemeContext";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
@@ -85,6 +86,10 @@ const OnboardingScreen = () => {
 
         const response = await userService.updateUser(cleanData);
         if (response.success) {
+          try {
+            await AsyncStorage.removeItem("notificationModalDismissed");
+            await AsyncStorage.setItem("@iness_just_finished_onboarding", "true");
+          } catch {}
           safeRouter.replace("/secondsplashscreen");
         } else {
           setSnackbarMessage(response.message || "Failed to save. Please try again.");
@@ -130,7 +135,11 @@ const OnboardingScreen = () => {
         {
           text: "Skip",
           style: "destructive",
-          onPress: () => {
+          onPress: async () => {
+            try {
+              await AsyncStorage.removeItem("notificationModalDismissed");
+              await AsyncStorage.setItem("@iness_just_finished_onboarding", "true");
+            } catch {}
             finalizeOnboarding();
           },
         },

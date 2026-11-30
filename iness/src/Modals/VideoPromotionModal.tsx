@@ -38,16 +38,16 @@ const PromoVideoModal: React.FC<PromoVideoModalProps> = () => {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [dontShowAgain, setDontShowAgain] = useState(false);
 
-  const checkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFocused = useIsFocused();
   const pathname = usePathname();
+  const hasTriggeredCheckRef = useRef(false);
 
-  // Safety timeout: dismiss spinner if network is extremely slow (>7s)
+  // Safety timeout: dismiss spinner if network is extremely slow (>8s)
   useEffect(() => {
     if (showModal && loading) {
       const timer = setTimeout(() => {
         setLoading(false);
-      }, 7000);
+      }, 8000);
       return () => clearTimeout(timer);
     }
   }, [showModal, loading]);
@@ -56,9 +56,9 @@ const PromoVideoModal: React.FC<PromoVideoModalProps> = () => {
     () =>
       videoUrl
         ? {
-          uri: videoUrl,
-          overrideFileExtensionAndroid: "mp4",
-        }
+            uri: videoUrl,
+            overrideFileExtensionAndroid: "mp4",
+          }
         : null,
     [videoUrl]
   );
@@ -70,16 +70,22 @@ const PromoVideoModal: React.FC<PromoVideoModalProps> = () => {
     }
   }, []);
 
-  // Check for promotional video after home screen settles
+  // Check for promotional video ONLY after the notification flow has finished
   useEffect(() => {
     let isMounted = true;
-    const checkForVideo = async () => {
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const startVideoCheck = async () => {
+      if (hasTriggeredCheckRef.current) return;
+      hasTriggeredCheckRef.current = true;
+
       try {
         const video = await promotionalVideoService.checkForPromotionalVideo();
         if (isMounted && video && video.active) {
           setCurrentVideo(video);
           setVideoUrl(video.url);
           setIsPlaying(true);
+          setLoading(true);
           setShowModal(true);
         }
       } catch (err) {
@@ -87,16 +93,29 @@ const PromoVideoModal: React.FC<PromoVideoModalProps> = () => {
       }
     };
 
-    // 1200ms delay ensures home layout finishes painting and avoids race conditions
-    checkTimerRef.current = setTimeout(() => {
-      checkForVideo();
-    }, 1200);
+    // 1. Wait for notification permission sheet to finish first
+    const onNotificationsFinished = () => {
+      // 400ms smooth delay after notification modal dismisses before video card appears
+      setTimeout(() => {
+        if (isMounted) {
+          startVideoCheck();
+        }
+      }, 400);
+    };
+
+    eventBus.on("home-notifications-flow-finished", onNotificationsFinished);
+
+    // 2. Fallback timer: if notification flow finished immediately or wasn't needed, start check after 1800ms
+    fallbackTimer = setTimeout(() => {
+      if (isMounted) {
+        startVideoCheck();
+      }
+    }, 1800);
 
     return () => {
       isMounted = false;
-      if (checkTimerRef.current) {
-        clearTimeout(checkTimerRef.current);
-      }
+      eventBus.off("home-notifications-flow-finished", onNotificationsFinished);
+      if (fallbackTimer) clearTimeout(fallbackTimer);
     };
   }, []);
 
@@ -113,14 +132,13 @@ const PromoVideoModal: React.FC<PromoVideoModalProps> = () => {
   useEffect(() => {
     if (!isFocused) {
       setIsPlaying(false);
-      setVideoUrl(null);
     } else if (showModal && currentVideo) {
-      setVideoUrl(currentVideo.url);
+      if (!videoUrl) setVideoUrl(currentVideo.url);
       setIsPlaying(true);
     }
-  }, [isFocused, showModal, currentVideo]);
+  }, [isFocused, showModal, currentVideo, videoUrl]);
 
-  // Tab switch listener via pathname change
+  // Pathname change listener
   useEffect(() => {
     const isDashboardTab =
       !pathname ||
@@ -130,23 +148,25 @@ const PromoVideoModal: React.FC<PromoVideoModalProps> = () => {
 
     if (!isDashboardTab) {
       setIsPlaying(false);
-      setVideoUrl(null);
     }
   }, [pathname]);
 
-  // Pause when app goes to background or becomes inactive
+  // Pause when app goes to background; resume safely when returning to active
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (nextState: AppStateStatus) => {
       if (nextState !== "active") {
         setIsPlaying(false);
-        setVideoUrl(null);
+      } else if (nextState === "active" && showModal && currentVideo) {
+        // Never leave videoUrl null when app returns to foreground
+        setVideoUrl(currentVideo.url);
+        setIsPlaying(true);
       }
     });
 
     return () => {
       subscription.remove();
     };
-  }, []);
+  }, [showModal, currentVideo]);
 
   const handleClose = async () => {
     try {
@@ -154,7 +174,6 @@ const PromoVideoModal: React.FC<PromoVideoModalProps> = () => {
       setIsFullscreen(false);
       stopPlayback(true);
       setShowModal(false);
-      eventBus.emit("promo-video-dismissed");
 
       if (dontShowAgain && currentVideo) {
         await promotionalVideoService.dismissPromotionalVideo(currentVideo.number || 1);
@@ -162,11 +181,12 @@ const PromoVideoModal: React.FC<PromoVideoModalProps> = () => {
     } catch (err) {
       console.error("Error closing promo video modal:", err);
       setShowModal(false);
-      eventBus.emit("promo-video-dismissed");
     }
   };
 
   const handlePlayPause = () => {
+    // Ignore clicks while buffering so we don't accidentally pause before playback even starts
+    if (loading) return;
     setIsPlaying((currentlyPlaying) => !currentlyPlaying);
   };
 
@@ -256,8 +276,14 @@ const PromoVideoModal: React.FC<PromoVideoModalProps> = () => {
                   useNativeControls={false}
                   resizeMode={ResizeMode.CONTAIN}
                   style={styles.video}
-                  onLoad={() => setLoading(false)}
-                  onReadyForDisplay={() => setLoading(false)}
+                  onLoad={() => {
+                    setLoading(false);
+                    setIsPlaying(true);
+                  }}
+                  onReadyForDisplay={() => {
+                    setLoading(false);
+                    setIsPlaying(true);
+                  }}
                   onPlaybackStatusUpdate={(status) => {
                     if (status.isLoaded) {
                       setLoading(false);
@@ -269,8 +295,8 @@ const PromoVideoModal: React.FC<PromoVideoModalProps> = () => {
                   }}
                 />
                 {loading && (
-                  <View style={styles.loaderOverlay}>
-                    <ActivityIndicator size="large" color={theme.colors.secondPrimary} />
+                  <View style={styles.loaderOverlay} pointerEvents="none">
+                    <ActivityIndicator size="large" color="#FFFFFF" />
                     <Text style={styles.loadingText}>Loading video...</Text>
                   </View>
                 )}
@@ -280,6 +306,7 @@ const PromoVideoModal: React.FC<PromoVideoModalProps> = () => {
                   onPress={handlePlayPause}
                   style={styles.playPauseButton}
                   activeOpacity={0.8}
+                  disabled={loading}
                 >
                   {!isPlaying && !loading && (
                     <View style={styles.playPauseIconContainer}>
