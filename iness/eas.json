@@ -1,8 +1,7 @@
 {
   "cli": {
     "version": ">= 3.0.0",
-    "appVersionSource": "local",
-    "projectId": "87dfba75-ecf1-4c1c-9b9a-74df81667288"
+    "appVersionSource": "local"
   },
   "build": {
     "development": {
