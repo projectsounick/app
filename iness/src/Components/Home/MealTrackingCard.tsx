@@ -57,8 +57,8 @@ const MacroCircleProgress = memo(function MacroCircleProgress({
   const progressRatio = target
     ? Math.min(Math.max(value / (target || 1), 0), 1)
     : value > 0
-    ? 1
-    : 0;
+      ? 1
+      : 0;
   const strokeDashoffset = circumference - progressRatio * circumference;
 
   return (
@@ -124,7 +124,7 @@ const MealTrackingCard = memo(function MealTrackingCard() {
     if (sharingMealStory) return;
     setSharingMealStory(true);
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => { });
       if (!mealCardStoryRef.current) {
         Alert.alert("Share Error", "Unable to capture nutrition image.");
         return;
@@ -452,8 +452,8 @@ const MealTrackingCard = memo(function MealTrackingCard() {
                     ? "rgba(16, 185, 129, 0.16)"
                     : "rgba(16, 185, 129, 0.1)"
                   : isDark
-                  ? "rgba(151, 71, 255, 0.16)"
-                  : "rgba(151, 71, 255, 0.09)",
+                    ? "rgba(151, 71, 255, 0.16)"
+                    : "rgba(151, 71, 255, 0.09)",
               borderColor:
                 bgJobState === "ready"
                   ? "rgba(16, 185, 129, 0.35)"
