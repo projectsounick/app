@@ -5,7 +5,6 @@ import {
   Text,
   StyleSheet,
   Dimensions,
-  Modal,
   ActivityIndicator,
   Pressable,
   AppState,
@@ -21,10 +20,15 @@ import {
 } from "../services/promotionalVideo.service";
 import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
 
-const PromoVideoModal = () => {
+interface PromoVideoModalProps {
+  visible?: boolean;
+  onDismiss?: () => void;
+}
+
+const PromoVideoModal: React.FC<PromoVideoModalProps> = () => {
   const theme = useGlobalTheme();
   const { isDark } = useTheme();
-  const styles = getStyles(theme, isDark);
+  const styles = useMemo(() => getStyles(theme, isDark), [theme, isDark]);
   const [showModal, setShowModal] = useState(false);
   const [currentVideo, setCurrentVideo] = useState<PromotionalVideoItem | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
@@ -55,10 +59,30 @@ const PromoVideoModal = () => {
     }
   }, []);
 
-  // Do not auto-play promotional video on mount to prevent blocking touch gestures and audio leaks
+  // Check for promotional video after home screen settles
   useEffect(() => {
-    // Disabled auto-launch on mount to avoid freezing Home screen and crashing iOS modal hierarchy
+    let isMounted = true;
+    const checkForVideo = async () => {
+      try {
+        const video = await promotionalVideoService.checkForPromotionalVideo();
+        if (isMounted && video && video.active) {
+          setCurrentVideo(video);
+          setVideoUrl(video.url);
+          setIsPlaying(true);
+          setShowModal(true);
+        }
+      } catch (err) {
+        console.warn("Error checking for promotional video:", err);
+      }
+    };
+
+    // 1200ms delay ensures home layout finishes painting and avoids race conditions
+    checkTimerRef.current = setTimeout(() => {
+      checkForVideo();
+    }, 1200);
+
     return () => {
+      isMounted = false;
       if (checkTimerRef.current) {
         clearTimeout(checkTimerRef.current);
       }
@@ -68,9 +92,7 @@ const PromoVideoModal = () => {
   // Pause immediately whenever user switches tabs or navigates away
   useFocusEffect(
     useCallback(() => {
-      // Screen focused
       return () => {
-        // Screen lost focus (user switched tab or navigated away) -> pause video!
         setIsPlaying(false);
       };
     }, [])
@@ -97,7 +119,6 @@ const PromoVideoModal = () => {
 
     if (!isDashboardTab) {
       setIsPlaying(false);
-      // Unload video to free hardware decoder memory when user navigates away
       setVideoUrl(null);
     }
   }, [pathname]);
@@ -107,8 +128,6 @@ const PromoVideoModal = () => {
     const subscription = AppState.addEventListener("change", (nextState: AppStateStatus) => {
       if (nextState !== "active") {
         setIsPlaying(false);
-        // Release video decoder resources when app goes to background
-        // This prevents the OS from killing the app due to high memory usage
         setVideoUrl(null);
       }
     });
@@ -116,18 +135,15 @@ const PromoVideoModal = () => {
     return () => {
       subscription.remove();
     };
-  }, [stopPlayback]);
+  }, []);
 
   const handleClose = async () => {
     try {
       setIsPlaying(false);
       setIsFullscreen(false);
-      await stopPlayback(true);
-
-      // Close modal immediately
+      stopPlayback(true);
       setShowModal(false);
 
-      // If user selected "Don't show again", persist to MongoDB UserDetails & local storage
       if (dontShowAgain && currentVideo) {
         await promotionalVideoService.dismissPromotionalVideo(currentVideo.number || 1);
       }
@@ -142,13 +158,21 @@ const PromoVideoModal = () => {
   };
 
   const handleExpand = () => {
-    setIsFullscreen(!isFullscreen);
+    setIsFullscreen((prev) => !prev);
   };
 
+  if (!showModal) {
+    return null;
+  }
+
   return (
-    <Modal transparent visible={showModal} animationType="fade" onRequestClose={handleClose}>
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
       <View style={styles.overlay}>
-        <Pressable style={styles.overlayPressable} onPress={!isFullscreen ? handleClose : undefined} />
+        <Pressable
+          style={styles.overlayPressable}
+          onPress={!isFullscreen ? handleClose : undefined}
+          accessibilityLabel="Dismiss promotional video"
+        />
         <View style={[styles.modalContainer, isFullscreen && styles.modalContainerFullscreen]}>
           {!isFullscreen && (
             <>
@@ -158,13 +182,18 @@ const PromoVideoModal = () => {
               {/* Header */}
               <View style={styles.headerContainer}>
                 <View style={styles.iconContainer}>
-                  <Ionicons name="school-outline" size={28} color={theme.colors.secondPrimary} />
+                  <Ionicons name="school-outline" size={26} color={theme.colors.secondPrimary} />
                 </View>
                 <View style={styles.titleContainer}>
                   <Text style={styles.modalTitle}>Watch & Learn</Text>
                   <Text style={styles.modalSubtitle}>Discover what's new</Text>
                 </View>
-                <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
+                <TouchableOpacity
+                  onPress={handleClose}
+                  style={styles.closeButton}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  accessibilityLabel="Close video modal"
+                >
                   <Ionicons name="close" size={20} color={theme.colors.text} />
                 </TouchableOpacity>
               </View>
@@ -175,7 +204,12 @@ const PromoVideoModal = () => {
           {isFullscreen && (
             <View style={styles.fullscreenHeader}>
               <View style={styles.fullscreenTitleContainer}>
-                <Ionicons name="school-outline" size={24} color={theme.colors.secondPrimary} style={{ marginRight: 8 }} />
+                <Ionicons
+                  name="school-outline"
+                  size={24}
+                  color={theme.colors.secondPrimary}
+                  style={{ marginRight: 8 }}
+                />
                 <Text style={styles.fullscreenTitle}>Watch & Learn</Text>
               </View>
               <View style={styles.fullscreenActions}>
@@ -227,6 +261,7 @@ const PromoVideoModal = () => {
                     <Text style={styles.loadingText}>Loading video...</Text>
                   </View>
                 )}
+
                 {/* Play/Pause Overlay Button (Center) */}
                 <TouchableOpacity
                   onPress={handlePlayPause}
@@ -235,18 +270,13 @@ const PromoVideoModal = () => {
                 >
                   {!isPlaying && !loading && (
                     <View style={styles.playPauseIconContainer}>
-                      <Ionicons
-                        name="play"
-                        size={36}
-                        color="#FFFFFF"
-                      />
+                      <Ionicons name="play" size={36} color="#FFFFFF" />
                     </View>
                   )}
                 </TouchableOpacity>
 
                 {/* Video Controls Overlay (Bottom Right) */}
                 <View style={styles.videoControlsOverlay}>
-                  {/* Expand/Contract Button */}
                   <TouchableOpacity
                     onPress={handleExpand}
                     style={styles.controlButton}
@@ -297,20 +327,27 @@ const PromoVideoModal = () => {
           )}
         </View>
       </View>
-    </Modal>
+    </View>
   );
 };
 
 export default PromoVideoModal;
 
-const getStyles = (theme: any, isDark: boolean) =>
-  StyleSheet.create({
+const getStyles = (theme: any, isDark: boolean) => {
+  const { width: winWidth, height: winHeight } = Dimensions.get("window");
+  return StyleSheet.create({
     overlay: {
-      flex: 1,
-      backgroundColor: theme.colors.overlay,
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      backgroundColor: theme.colors.overlay || "rgba(0, 0, 0, 0.65)",
       justifyContent: "center",
       alignItems: "center",
-      padding: 10,
+      padding: 12,
+      zIndex: 99999,
+      elevation: 10,
     },
     overlayPressable: {
       position: "absolute",
@@ -323,42 +360,47 @@ const getStyles = (theme: any, isDark: boolean) =>
       backgroundColor: theme.colors.background,
       borderRadius: 20,
       width: "100%",
-      maxWidth: Dimensions.get("window").width - 20,
-      maxHeight: Dimensions.get("window").height * 0.65,
-      height: Dimensions.get("window").height * 0.6,
+      maxWidth: winWidth - 24,
+      maxHeight: winHeight * 0.7,
+      height: winHeight * 0.62,
       borderWidth: 1,
-      borderColor: theme.colors.mediumGrey,
+      borderColor: theme.colors.border || theme.colors.mediumGrey,
       overflow: "hidden",
+      zIndex: 100000,
+      elevation: 12,
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.35,
+      shadowRadius: 16,
     },
     modalContainerFullscreen: {
-      width: Dimensions.get("window").width,
-      height: Dimensions.get("window").height,
-      maxWidth: Dimensions.get("window").width,
-      maxHeight: Dimensions.get("window").height,
+      width: winWidth,
+      height: winHeight,
+      maxWidth: winWidth,
+      maxHeight: winHeight,
       borderRadius: 0,
       borderWidth: 0,
     },
     handleBar: {
-      width: 50,
-      height: 5,
-      backgroundColor: theme.colors.textLight,
-      borderRadius: 3,
+      width: 44,
+      height: 4,
+      backgroundColor: theme.colors.border || theme.colors.textLight,
+      borderRadius: 2,
       alignSelf: "center",
       marginTop: 8,
-      marginBottom: 12,
+      marginBottom: 10,
     },
     headerContainer: {
       flexDirection: "row",
       alignItems: "center",
-      paddingHorizontal: 20,
-      marginBottom: 12,
-      position: "relative",
+      paddingHorizontal: 16,
+      marginBottom: 10,
     },
     iconContainer: {
-      width: 56,
-      height: 56,
-      borderRadius: 28,
-      backgroundColor: theme.colors.backgroundCardLight,
+      width: 46,
+      height: 46,
+      borderRadius: 23,
+      backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.04)",
       alignItems: "center",
       justifyContent: "center",
       marginRight: 12,
@@ -367,10 +409,10 @@ const getStyles = (theme: any, isDark: boolean) =>
       flex: 1,
     },
     modalTitle: {
-      fontSize: theme.fontSizes.large,
+      fontSize: theme.fontSizes.medium,
       fontWeight: theme.fontWeights.bold as "700",
-      color: isDark ? theme.colors.textWhite : theme.colors.black,
-      marginBottom: 4,
+      color: theme.colors.text,
+      marginBottom: 2,
     },
     modalSubtitle: {
       fontSize: theme.fontSizes.regularSmall,
@@ -381,12 +423,12 @@ const getStyles = (theme: any, isDark: boolean) =>
       width: 32,
       height: 32,
       borderRadius: 16,
-      backgroundColor: theme.colors.lightGrey,
+      backgroundColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.06)",
       alignItems: "center",
       justifyContent: "center",
     },
     videoContainer: {
-      paddingHorizontal: 10,
+      paddingHorizontal: 12,
       marginBottom: 6,
       flex: 1,
       justifyContent: "center",
@@ -405,13 +447,12 @@ const getStyles = (theme: any, isDark: boolean) =>
       height: "100%",
       borderRadius: 12,
       overflow: "hidden",
-      backgroundColor: theme.colors.black,
+      backgroundColor: "#000",
       position: "relative",
     },
     videoWrapperFullscreen: {
-      width: Dimensions.get("window").width,
-      height: Dimensions.get("window").height,
-      aspectRatio: undefined,
+      width: winWidth,
+      height: winHeight,
       borderRadius: 0,
     },
     video: {
@@ -440,9 +481,9 @@ const getStyles = (theme: any, isDark: boolean) =>
       zIndex: 10,
     },
     playPauseIconContainer: {
-      width: 72,
-      height: 72,
-      borderRadius: 36,
+      width: 64,
+      height: 64,
+      borderRadius: 32,
       backgroundColor: "rgba(0, 0, 0, 0.65)",
       alignItems: "center",
       justifyContent: "center",
@@ -451,78 +492,80 @@ const getStyles = (theme: any, isDark: boolean) =>
     },
     videoControlsOverlay: {
       position: "absolute",
-      bottom: 20,
-      right: 20,
+      bottom: 14,
+      right: 14,
       flexDirection: "row",
       gap: 12,
       zIndex: 10,
     },
-    controlButton: {
-      // Touchable area
-    },
+    controlButton: {},
     controlIconContainer: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
-      backgroundColor: theme.colors.success + "E6",
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: "rgba(0, 0, 0, 0.65)",
       alignItems: "center",
       justifyContent: "center",
-      borderWidth: 2,
-      borderColor: "rgba(255, 255, 255, 0.3)",
+      borderWidth: 1.5,
+      borderColor: "rgba(255, 255, 255, 0.5)",
     },
     loaderContainer: {
       alignItems: "center",
       justifyContent: "center",
       padding: 40,
     },
-    loaderIconContainer: {
-      width: 80,
-      height: 80,
-      borderRadius: 40,
-      backgroundColor: theme.colors.backgroundCardLight,
-      alignItems: "center",
-      justifyContent: "center",
-      marginBottom: 8,
-    },
     loadingText: {
-      marginTop: 20,
-      fontSize: theme.fontSizes.regular,
-      color: theme.colors.textSecondary,
-      fontWeight: "500",
+      marginTop: 12,
+      color: "#FFF",
+      fontSize: theme.fontSizes.regularSmall,
     },
-    errorContainer: {
-      alignItems: "center",
-      justifyContent: "center",
-      padding: 40,
-    },
-    errorText: {
-      marginTop: 16,
-      fontSize: theme.fontSizes.regular,
-      color: theme.colors.textMuted,
-      fontWeight: "500",
-    },
-    fullscreenHeader: {
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
+    footerContainer: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      borderTopWidth: 1,
+      borderTopColor: theme.colors.border || "rgba(0,0,0,0.06)",
+    },
+    dontShowAgainOption: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    dontShowAgainText: {
+      fontSize: theme.fontSizes.regularSmall,
+      color: theme.colors.textSecondary,
+    },
+    dismissButton: {
+      backgroundColor: theme.colors.secondPrimary,
       paddingHorizontal: 20,
-      paddingTop: Platform.OS === "ios" ? 50 : 20,
-      paddingBottom: 16,
-      backgroundColor: theme.colors.overlay,
+      paddingVertical: 9,
+      borderRadius: 10,
+    },
+    dismissButtonText: {
+      color: "#FFF",
+      fontWeight: "700",
+      fontSize: theme.fontSizes.regularSmall,
+    },
+    fullscreenHeader: {
+      position: "absolute",
+      top: Platform.OS === "ios" ? 48 : 20,
+      left: 16,
+      right: 16,
       zIndex: 20,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
     },
     fullscreenTitleContainer: {
       flexDirection: "row",
       alignItems: "center",
     },
     fullscreenTitle: {
+      color: "#FFF",
       fontSize: theme.fontSizes.medium,
-      fontWeight: theme.fontWeights.bold as "700",
-      color: theme.colors.textWhite,
+      fontWeight: "700",
     },
     fullscreenActions: {
       flexDirection: "row",
@@ -533,58 +576,18 @@ const getStyles = (theme: any, isDark: boolean) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
-      backgroundColor: "rgba(0,0,0,0.55)",
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: "rgba(255,255,255,0.2)",
     },
     fullscreenDontShowText: {
-      color: theme.colors.textWhite,
-      fontSize: theme.fontSizes.small,
-      fontWeight: "500",
+      color: "#FFF",
+      fontSize: theme.fontSizes.regularSmall,
     },
     fullscreenCloseButton: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      backgroundColor: theme.colors.textWhite + "40",
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: "rgba(0,0,0,0.5)",
       alignItems: "center",
       justifyContent: "center",
-      borderWidth: 1,
-      borderColor: "rgba(255,255,255,0.3)",
-    },
-    footerContainer: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      paddingHorizontal: 16,
-      paddingVertical: 12,
-      borderTopWidth: 1,
-      borderTopColor: theme.colors.mediumGrey,
-      backgroundColor: theme.colors.backgroundCardLight || theme.colors.background,
-    },
-    dontShowAgainOption: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-      paddingVertical: 4,
-    },
-    dontShowAgainText: {
-      fontSize: theme.fontSizes.regularSmall,
-      color: theme.colors.textSecondary,
-      fontWeight: theme.fontWeights.medium as "500",
-    },
-    dismissButton: {
-      backgroundColor: theme.colors.secondPrimary,
-      paddingHorizontal: 20,
-      paddingVertical: 8,
-      borderRadius: 18,
-    },
-    dismissButtonText: {
-      color: theme.colors.textWhite,
-      fontSize: theme.fontSizes.regularSmall,
-      fontWeight: theme.fontWeights.bold as "700",
     },
   });
+};

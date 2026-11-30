@@ -18,6 +18,7 @@ import BlogSliderCard from "@/src/modules/BlogSliderCard";
 import { trackService } from "@/src/services/track.service";
 
 import NotificationPermissionModal from "@/src/Modals/NotificationPermissionModal";
+import PromoVideoModal from "@/src/Modals/VideoPromotionModal";
 
 
 
@@ -365,6 +366,7 @@ const YourComponent = () => {
       )}
 
       <NotificationPermissionModal />
+      <PromoVideoModal />
 
       {streakModalShow ? (
         <Modal
