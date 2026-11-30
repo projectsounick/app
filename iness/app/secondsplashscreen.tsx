@@ -342,10 +342,10 @@ const SecondSplashScreen = () => {
                   return;
                 }
 
-                safeRouter.replace("/(tabs)/dashboard/tabs");
+                safeRouter.replace("/dashboard/tabs");
               } catch (navErr) {
                 console.error("Navigation error from splash:", navErr);
-                safeRouter.replace("/(tabs)/dashboard/tabs");
+                safeRouter.replace("/dashboard/tabs");
               }
             }, totalAnimationTime);
           }, 100);

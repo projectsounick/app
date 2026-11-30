@@ -93,8 +93,8 @@ const OnboardingSex = ({
             color={theme.colors.success}
           />
           <Text style={styles.infoText}>
-            Your information is private and secure. We use this to calculate
-            accurate calorie needs and workout intensity.
+            Your information is private and secure. We use this to estimate
+            metabolic calorie needs (Mifflin-St Jeor formula) and exercise intensity.
           </Text>
         </View>
       </ScrollView>

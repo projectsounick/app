@@ -174,7 +174,7 @@ const ChatMessage: React.FC<ChatMessageBubbleProps> = ({
           <TouchableOpacity
             style={styles.goToPlansBtn}
             onPress={() => {
-              safeRouter.navigate("/(tabs)/dashboard/plan");
+              safeRouter.navigate("/dashboard/plan");
             }}
           >
             <Text style={styles.goToPlansText}>Go to Plans</Text>

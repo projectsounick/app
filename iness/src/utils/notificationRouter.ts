@@ -8,11 +8,17 @@ type NotificationRouter = {
 const ALLOWED_NOTIFICATION_ROUTES = new Set([
   "/dashboard/tabs",
   "/dashboard/tabs/feed",
+  "/dashboard/tabs/ai",
   "/dashboard/supportchat",
   "/dashboard/trainerchat",
   "/dashboard/trainers",
   "/dashboard/notification",
   "/dashboard/media",
+  "/dashboard/activeManualPlan",
+  "/dashboard/plan",
+  "/dashboard/blogdetails",
+  "/dashboard/track",
+  "/dashboard/mealHistory",
 ]);
 
 export function normalizeNotificationRoute(screen: unknown): string | null {
@@ -154,12 +160,37 @@ export function handleNotificationNavigation(
       case "post_like":
       case "comment":
       case "post_deleted":
+      case "story_reply":
+      case "story_reaction":
         // Use push to maintain navigation stack
         router.push("/dashboard/tabs/feed" as any);
         break;
 
       case "meal_reminder":
+      case "snap_meal":
+      case "meal":
         handleAppShortcut("log_meal");
+        break;
+
+      case "water_reminder":
+      case "water":
+        handleAppShortcut("log_water");
+        break;
+
+      case "steps_reminder":
+      case "steps":
+        handleAppShortcut("log_steps");
+        break;
+
+      case "workout_reminder":
+      case "workout":
+        router.push("/dashboard/activeManualPlan" as any);
+        break;
+
+      case "plan":
+      case "plan_assign":
+      case "plan_expire":
+        router.push("/dashboard/activeManualPlan" as any);
         break;
 
       case "session_feedback":
@@ -198,8 +229,14 @@ export function handleNotificationNavigation(
         break;
 
       case "blog":
-        // Blog notifications navigate to dashboard (home) where blogs are shown
-        router.push("/dashboard/tabs" as any);
+        if (notificationData.blogId || notificationData.id) {
+          router.push({
+            pathname: "/dashboard/blogdetails" as any,
+            params: { blogId: notificationData.blogId || notificationData.id },
+          } as any);
+        } else {
+          router.push("/dashboard/tabs" as any);
+        }
         break;
 
       case "podcast":

@@ -569,7 +569,7 @@ function TrainerSessionCalendar() {
         </View>
         <TouchableOpacity
           onPress={() => safeRouter.navigate({
-            pathname: "/(tabs)/dashboard/createSession",
+            pathname: "/dashboard/createSession",
             params: { userId, userName }
           })}
           style={styles.addButton}

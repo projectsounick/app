@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { View, Text, Pressable, TextInput, ScrollView, Alert } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Modal from "react-native-modal";
@@ -30,6 +30,25 @@ const FeedbackModal = ({
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [customFeedback, setCustomFeedback] = useState("");
   const [feedbackLoading, setFeedbackLoading] = useState(false);
+
+  // Sync state whenever currentSession or visible changes
+  useEffect(() => {
+    if (visible && currentSession?.sessionFeedback) {
+      const existing = currentSession.sessionFeedback.trim();
+      const standardOption = options.find((opt) => opt.label.toLowerCase() === existing.toLowerCase());
+      if (standardOption) {
+        setSelectedOption(standardOption.label);
+        setCustomFeedback("");
+      } else {
+        setSelectedOption("Other");
+        setCustomFeedback(existing);
+      }
+    } else if (visible && !currentSession?.sessionFeedback) {
+      setSelectedOption(null);
+      setCustomFeedback("");
+    }
+  }, [visible, currentSession]);
+
   const handleSelect = (label: string) => {
     setSelectedOption(label);
     if (label !== "Other") setCustomFeedback("");
@@ -44,18 +63,20 @@ const FeedbackModal = ({
       setFeedbackLoading(true);
       const params = {
         sessionId: currentSession._id,
-        data: { sessionFeedback: feedback },
+        data: { sessionFeedback: feedback.trim() },
       };
       const response = await sessionService.updateSession(params);
-      if (response.success) {
-        setCurrentSession({ ...currentSession, sessionFeedback: feedback });
+      if (response && response.success !== false) {
+        setCurrentSession({ ...currentSession, sessionFeedback: feedback.trim() });
         onClose(); // Close the modal
         Alert.alert("Success", "Thank you for your feedback! Your response has been submitted successfully.");
       } else {
-        Alert.alert("Error", "Failed to submit feedback. Please try again.");
+        const msg = response?.message || "Failed to submit feedback. Please ensure the session is marked as completed.";
+        Alert.alert("Error", msg);
       }
-    } catch (err) {
-      Alert.alert("Error", "Something went wrong. Please try again.");
+    } catch (err: any) {
+      const errMsg = err?.message || "Something went wrong. Please try again.";
+      Alert.alert("Error", errMsg);
     } finally {
       setFeedbackLoading(false);
     }

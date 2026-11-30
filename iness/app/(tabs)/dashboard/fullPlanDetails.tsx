@@ -177,18 +177,19 @@ const FullPlanDetails = () => {
             style={{ flex: 1, backgroundColor: theme.colors.background }}
             edges={["left", "right"]}
           >
-      {loading ? (
-        <View
-          style={{ flex: 1, justifyContent: "center", alignItems: "center" }}
-        >
-          <TrainerShimmer screenName="session" />
-        </View>
-      ) : (
-        <>
-          <SmallHeader title="Overview" showBell showCart weightShow={false} />
-          <BackHeader />
+            {/* Always visible header & back button - user never gets trapped while loading */}
+            <SmallHeader title="Overview" showBell showCart weightShow={false} />
+            <BackHeader />
 
-          <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
+            {loading ? (
+              <View
+                style={{ flex: 1, justifyContent: "center", alignItems: "center" }}
+              >
+                <TrainerShimmer screenName="session" />
+              </View>
+            ) : (
+              <>
+                <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
             <View
               style={{
                 backgroundColor: isDark ? theme.colors.backgroundCard : theme.colors.background,
@@ -792,6 +793,10 @@ const FullPlanDetails = () => {
         style={{ flex: 1, backgroundColor: "transparent" }}
         edges={["left", "right"]}
       >
+        {/* Always visible header & back button - user never gets trapped while loading */}
+        <SmallHeader title="Overview" showBell showCart weightShow={false} />
+        <BackHeader />
+
         {loading ? (
           <View
             style={{ flex: 1, justifyContent: "center", alignItems: "center" }}
@@ -800,9 +805,6 @@ const FullPlanDetails = () => {
           </View>
         ) : (
           <>
-            <SmallHeader title="Overview" showBell showCart weightShow={false} />
-            <BackHeader />
-
             <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
               <View
                 style={{

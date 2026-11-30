@@ -26,12 +26,18 @@ import { Image as ExpoImage } from "expo-image";
 import * as Haptics from "expo-haptics";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
+import { useDispatch } from "react-redux";
+import { setStreakData } from "@/Slices/streakSlice";
+import { createStreak } from "../services/streaks.service";
 import {
   mealLogService,
   MealAnalysisResult,
   MealIngredient,
 } from "../services/mealLog.service";
 import PrivacyPolicyModal from "./PrivacyPolicyModal";
+import AiConsentModal from "./AiConsentModal";
+import MedicalCitationsModal from "./MedicalCitationsModal";
+import { aiConsentUtils } from "../utils/aiConsentUtils";
 import eventBus from "@/event";
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
@@ -65,6 +71,18 @@ export default function MealLogFlowModal({
   const theme = useGlobalTheme();
   const { isDark } = useTheme();
   const insets = useSafeAreaInsets();
+  const dispatch = useDispatch();
+
+  // Listen to global AI consent changes across other screens
+  useEffect(() => {
+    const onConsentChanged = (evt: any) => {
+      setPolicyAccepted(!!evt?.isGranted);
+    };
+    eventBus.on("ai-consent-changed", onConsentChanged);
+    return () => {
+      eventBus.off("ai-consent-changed", onConsentChanged);
+    };
+  }, []);
 
   // State
   const [step, setStep] = useState<"capture" | "review">("capture");
@@ -86,6 +104,7 @@ export default function MealLogFlowModal({
   const [policyAccepted, setPolicyAccepted] = useState<boolean>(true);
   const [showConsentModal, setShowConsentModal] = useState<boolean>(false);
   const [privacyModalVisible, setPrivacyModalVisible] = useState<boolean>(false);
+  const [citationsModalVisible, setCitationsModalVisible] = useState<boolean>(false);
 
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [imageBase64, setImageBase64] = useState<string | null>(null);
@@ -412,43 +431,53 @@ export default function MealLogFlowModal({
 
   useEffect(() => {
     if (visible) {
-      if (initialImageUri) {
-        setImageUri(initialImageUri);
-        setStep("capture");
-        if (initialBase64) {
-          setImageBase64(initialBase64);
-          if (autoAnalyze) {
-            setTimeout(() => {
-              handleAnalyzeMeal(initialBase64);
-            }, 350);
-          }
-        } else if (
-          initialImageUri.startsWith("file://") ||
-          initialImageUri.startsWith("/") ||
-          initialImageUri.startsWith("content://")
-        ) {
-          // Read base64 from file system if not supplied directly
-          FileSystem.readAsStringAsync(initialImageUri, {
-            encoding: FileSystem.EncodingType.Base64,
-          })
-            .then((b64) => {
-              if (b64) {
-                const fullB64 = `data:image/jpeg;base64,${b64}`;
-                setImageBase64(fullB64);
-                if (autoAnalyze) {
-                  setTimeout(() => {
-                    handleAnalyzeMeal(fullB64);
-                  }, 200);
-                }
-              }
+      // Check if user has previously accepted AI meal & camera policy
+      aiConsentUtils.hasConsented().then((hasConsented) => {
+        setPolicyAccepted(hasConsented);
+
+        if (initialImageUri) {
+          setImageUri(initialImageUri);
+          setStep("capture");
+          if (initialBase64) {
+            setImageBase64(initialBase64);
+            // Only auto-analyze if consent is already granted!
+            if (autoAnalyze && hasConsented) {
+              setTimeout(() => {
+                handleAnalyzeMeal(initialBase64);
+              }, 350);
+            } else if (autoAnalyze && !hasConsented) {
+              setShowConsentModal(true);
+            }
+          } else if (
+            initialImageUri.startsWith("file://") ||
+            initialImageUri.startsWith("/") ||
+            initialImageUri.startsWith("content://")
+          ) {
+            // Read base64 from file system if not supplied directly
+            FileSystem.readAsStringAsync(initialImageUri, {
+              encoding: FileSystem.EncodingType.Base64,
             })
-            .catch((err) => {
-              console.warn("Could not read initialImageUri base64:", err);
-            });
+              .then((b64) => {
+                if (b64) {
+                  const fullB64 = `data:image/jpeg;base64,${b64}`;
+                  setImageBase64(fullB64);
+                  if (autoAnalyze && hasConsented) {
+                    setTimeout(() => {
+                      handleAnalyzeMeal(fullB64);
+                    }, 200);
+                  } else if (autoAnalyze && !hasConsented) {
+                    setShowConsentModal(true);
+                  }
+                }
+              })
+              .catch((err) => {
+                console.warn("Could not read initialImageUri base64:", err);
+              });
+          }
+        } else {
+          resetState();
         }
-      } else {
-        resetState();
-      }
+      });
 
       // Check if user has an active background meal analysis job
       AsyncStorage.getItem("@iness_active_meal_job_id")
@@ -483,18 +512,6 @@ export default function MealLogFlowModal({
         })
         .catch(() => {});
 
-      // Check if user has previously accepted AI meal & camera policy
-      AsyncStorage.getItem("@iness_meal_ai_consent_accepted")
-        .then((val) => {
-          if (val !== "true") {
-            setPolicyAccepted(false);
-            setShowConsentModal(true);
-          } else {
-            setPolicyAccepted(true);
-          }
-        })
-        .catch(() => {});
-
       // Fetch user's recent meals for 1-tap re-log
       mealLogService
         .getRecentMeals()
@@ -510,6 +527,7 @@ export default function MealLogFlowModal({
   const handleAcceptPolicy = async () => {
     try {
       await AsyncStorage.setItem("@iness_meal_ai_consent_accepted", "true");
+      await aiConsentUtils.setConsentStatus("granted");
       setPolicyAccepted(true);
       setShowConsentModal(false);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -613,6 +631,11 @@ export default function MealLogFlowModal({
 
   // Analyze Meal Image with AI (Async Cloud Queue + Local Persistence)
   const handleAnalyzeMeal = async (overrideBase64?: any) => {
+    if (!policyAccepted) {
+      setShowConsentModal(true);
+      return;
+    }
+
     const targetBase64 = typeof overrideBase64 === "string" ? overrideBase64 : imageBase64;
     if (!targetBase64) {
       Alert.alert("Photo Required", "Please take or choose a meal picture first.");
@@ -660,16 +683,10 @@ export default function MealLogFlowModal({
         await AsyncStorage.setItem("@iness_active_meal_job_id", jobId);
         eventBus.emit("meal-job-background-started", { jobId });
 
-        // Always dispatch directly to background process flow
-        setAnalyzing(false);
-        setIsAnalyzingInBackground(true);
-        handleClose();
-
-        Alert.alert(
-          "Processing in Background 🍲",
-          "Iness AI is analyzing your meal in the background. You can continue using the app—tap the banner on Home when you're ready to review & save!",
-          [{ text: "OK" }]
-        );
+        // Keep modal open in analyzing state and poll for completion
+        setAnalyzing(true);
+        setIsAnalyzingInBackground(false);
+        startPollingJob(jobId);
         return;
       }
 
@@ -930,6 +947,18 @@ export default function MealLogFlowModal({
         await AsyncStorage.removeItem("@iness_active_meal_job_id").catch(() => {});
         await AsyncStorage.removeItem("@iness_active_meal_image_uri").catch(() => {});
         setActiveJobId(null);
+
+        // Update the user's main daily active streak!
+        try {
+          const streakResp = await createStreak();
+          if (streakResp.success && streakResp.data) {
+            dispatch(setStreakData(streakResp.data));
+            eventBus.emit("streak-updated", streakResp.data);
+          }
+        } catch (streakErr) {
+          console.warn("createStreak error on meal save:", streakErr);
+        }
+
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         eventBus.emit("meal-logged", response.data);
         eventBus.emit("meal-job-dismissed");
@@ -1204,6 +1233,43 @@ export default function MealLogFlowModal({
                 </TouchableOpacity>
               </View>
 
+              {/* Consent Gating Banner if unconsented */}
+              {!policyAccepted && (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    backgroundColor: `${theme.colors.secondPrimary}14`,
+                    borderColor: `${theme.colors.secondPrimary}35`,
+                    borderWidth: 1,
+                    borderRadius: 12,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    marginBottom: 12,
+                  }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+                    <Ionicons name="shield-checkmark" size={16} color={theme.colors.secondPrimary} />
+                    <Text style={{ fontSize: 12, color: theme.colors.text, fontWeight: "500", flex: 1 }}>
+                      AI Permission Required to analyze meals
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => setShowConsentModal(true)}
+                    style={{
+                      backgroundColor: theme.colors.secondPrimary,
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 8,
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: "#FFF" }}>Enable AI</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
               {/* Photo Card / Preview */}
               {imageUri ? (
                 <View style={styles.previewContainer}>
@@ -1458,16 +1524,29 @@ export default function MealLogFlowModal({
               )}
 
               {/* Policy & Disclaimers Link */}
-              <TouchableOpacity
-                style={styles.policyFooterLink}
-                onPress={() => setShowConsentModal(true)}
-                activeOpacity={0.7}
-              >
-                <Ionicons name="shield-checkmark-outline" size={13} color={theme.colors.textMuted} />
-                <Text style={[styles.policyFooterText, { color: theme.colors.textMuted }]}>
-                  AI Nutrition & Camera Policy • Disclaimers
-                </Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 14 }}>
+                <TouchableOpacity
+                  style={styles.policyFooterLink}
+                  onPress={() => setShowConsentModal(true)}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="shield-checkmark-outline" size={13} color={theme.colors.textMuted} />
+                  <Text style={[styles.policyFooterText, { color: theme.colors.textMuted }]}>
+                    AI Policy
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.policyFooterLink}
+                  onPress={() => setCitationsModalVisible(true)}
+                  activeOpacity={0.7}
+                >
+                  <MaterialCommunityIcons name="book-open-outline" size={13} color={theme.colors.secondPrimary} />
+                  <Text style={[styles.policyFooterText, { color: theme.colors.secondPrimary }]}>
+                    USDA Citations & Disclaimers
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
           )}
 
@@ -2121,6 +2200,23 @@ export default function MealLogFlowModal({
                   )}
                 </TouchableOpacity>
               </View>
+
+              {/* Subtle AI Disclaimer & Citations Footer */}
+              <View style={{ alignItems: "center", marginTop: 14, marginBottom: 8, paddingHorizontal: 16 }}>
+                <Text style={{ fontSize: 11, color: theme.colors.textMuted || "#8E8E93", textAlign: "center", lineHeight: 16 }}>
+                  AI-estimated nutrition • Figures may vary from actual nutritional values. Consult a healthcare professional before altering your diet.
+                </Text>
+                <TouchableOpacity
+                  style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 6 }}
+                  onPress={() => setCitationsModalVisible(true)}
+                  activeOpacity={0.7}
+                >
+                  <MaterialCommunityIcons name="book-open-outline" size={12} color={theme.colors.secondPrimary} />
+                  <Text style={{ fontSize: 11, color: theme.colors.secondPrimary, fontWeight: "500" }}>
+                    Nutritional Citations & References
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
           )}
             </ScrollView>
@@ -2744,178 +2840,23 @@ export default function MealLogFlowModal({
           </View>
         </Modal>
 
-        {/* AI NUTRITION & CAMERA POLICY CONSENT MODAL */}
-        <Modal
+        {/* UNIFIED APPLE-COMPLIANT AI DATA & PRIVACY CONSENT MODAL */}
+        <AiConsentModal
           visible={showConsentModal}
-          transparent={true}
-          animationType="slide"
-          onRequestClose={() => {
+          featureTitle="Snap Meal & AI Nutrition Scanner"
+          onAccept={() => {
+            setPolicyAccepted(true);
+            setShowConsentModal(false);
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+          }}
+          onDecline={() => {
+            setShowConsentModal(false);
             if (!policyAccepted) {
               handleClose();
-            } else {
-              setShowConsentModal(false);
             }
           }}
-        >
-          <View style={styles.consentOverlay}>
-            <View
-              style={[
-                styles.consentCard,
-                {
-                  backgroundColor: theme.colors.background,
-                  borderColor: theme.colors.border,
-                  paddingBottom: Math.max(insets.bottom, 20) + 12,
-                },
-              ]}
-            >
-              {/* Drag Handle */}
-              <View style={styles.sheetHandlePill} />
-
-              <View style={styles.consentHeaderRow}>
-                <LinearGradient
-                  colors={["#9747FF", "#7C3AED"]}
-                  style={styles.consentEmblem}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                >
-                  <Ionicons name="shield-checkmark" size={20} color="#FFFFFF" />
-                </LinearGradient>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.consentTitle, { color: theme.colors.text }]}>
-                    AI Nutrition & Camera Policy
-                  </Text>
-                  <Text style={[styles.consentSubtitle, { color: theme.colors.textSecondary }]}>
-                    Please review our disclosures before logging meals
-                  </Text>
-                </View>
-              </View>
-
-              <ScrollView
-                style={{ maxHeight: 340, marginTop: 14 }}
-                showsVerticalScrollIndicator={false}
-              >
-                <View style={styles.consentPointsList}>
-                  {/* Point 1 */}
-                  <View
-                    style={[
-                      styles.consentPointCard,
-                      {
-                        backgroundColor: theme.colors.backgroundSecondary,
-                        borderColor: theme.colors.border,
-                      },
-                    ]}
-                  >
-                    <Ionicons name="camera-outline" size={20} color="#9747FF" />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.consentPointTitle, { color: theme.colors.text }]}>
-                        Camera & Food Photos
-                      </Text>
-                      <Text style={[styles.consentPointDesc, { color: theme.colors.textSecondary }]}>
-                        We access your camera or gallery only to capture food plates and scan printed Nutrition Facts tables. Images are stored securely in your private diary and never sold to third parties.
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Point 2 */}
-                  <View
-                    style={[
-                      styles.consentPointCard,
-                      {
-                        backgroundColor: theme.colors.backgroundSecondary,
-                        borderColor: theme.colors.border,
-                      },
-                    ]}
-                  >
-                    <MaterialCommunityIcons name="robot-outline" size={20} color="#9747FF" />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.consentPointTitle, { color: theme.colors.text }]}>
-                        AI Vision & OCR Analysis
-                      </Text>
-                      <Text style={[styles.consentPointDesc, { color: theme.colors.textSecondary }]}>
-                        Iness AI uses computer vision to detect meal items, portion weights, and optical character recognition for packaged nutrition labels.
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Point 3 */}
-                  <View
-                    style={[
-                      styles.consentPointCard,
-                      {
-                        backgroundColor: isDark
-                          ? "rgba(245,158,11,0.08)"
-                          : "rgba(245,158,11,0.05)",
-                        borderColor: "rgba(245,158,11,0.25)",
-                      },
-                    ]}
-                  >
-                    <Ionicons name="warning-outline" size={20} color="#F59E0B" />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.consentPointTitle, { color: isDark ? "#FBBF24" : "#D97706" }]}>
-                        Health & Dietary Disclaimer
-                      </Text>
-                      <Text style={[styles.consentPointDesc, { color: theme.colors.textSecondary }]}>
-                        Nutritional estimations (calories, protein, carbs, fat, fiber) and health scores are for fitness and wellness tracking only. They do not constitute certified medical or clinical nutrition advice.
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-              </ScrollView>
-
-              {/* View Full Privacy Policy Link */}
-              <TouchableOpacity
-                style={styles.fullPolicyLink}
-                onPress={() => setPrivacyModalVisible(true)}
-                activeOpacity={0.7}
-              >
-                <Ionicons name="document-text-outline" size={14} color="#9747FF" />
-                <Text style={styles.fullPolicyLinkText}>
-                  Read Complete Iness Privacy Policy & Terms
-                </Text>
-              </TouchableOpacity>
-
-              {/* Action Buttons */}
-              <View style={styles.consentButtonsRow}>
-                <TouchableOpacity
-                  style={[styles.consentAcceptBtn, { backgroundColor: "#9747FF" }]}
-                  onPress={handleAcceptPolicy}
-                  activeOpacity={0.85}
-                >
-                  <LinearGradient
-                    colors={["#9747FF", "#7C3AED"]}
-                    style={styles.consentGradient}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                  >
-                    <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
-                    <Text style={styles.consentAcceptBtnText}>I Understand & Agree</Text>
-                  </LinearGradient>
-                </TouchableOpacity>
-
-                {!policyAccepted && (
-                  <TouchableOpacity
-                    style={[
-                      styles.consentDeclineBtn,
-                      {
-                        backgroundColor: theme.colors.backgroundSecondary,
-                        borderColor: theme.colors.border,
-                      },
-                    ]}
-                    onPress={() => {
-                      setShowConsentModal(false);
-                      handleClose();
-                    }}
-                    activeOpacity={0.85}
-                  >
-                    <Text style={[styles.consentDeclineBtnText, { color: theme.colors.textSecondary }]}>
-                      Decline & Exit
-                    </Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            </View>
-          </View>
-        </Modal>
+          onClose={() => setShowConsentModal(false)}
+        />
 
         {/* FULL PRIVACY POLICY MODAL */}
         <PrivacyPolicyModal
@@ -2925,6 +2866,12 @@ export default function MealLogFlowModal({
             setPrivacyModalVisible(false);
             handleAcceptPolicy();
           }}
+        />
+
+        {/* MEDICAL & USDA CITATIONS MODAL */}
+        <MedicalCitationsModal
+          visible={citationsModalVisible}
+          onClose={() => setCitationsModalVisible(false)}
         />
     </Modal>
   );

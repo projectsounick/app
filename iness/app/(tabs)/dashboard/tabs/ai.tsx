@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -20,6 +20,7 @@ import {
   Animated,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useFocusEffect } from "expo-router";
 import { Ionicons, MaterialCommunityIcons, Feather } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
@@ -29,6 +30,10 @@ import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
 import { safeRouter } from "@/src/utils/safeRouter";
+import { aiConsentUtils } from "@/src/utils/aiConsentUtils";
+import AiConsentModal from "@/src/Modals/AiConsentModal";
+import MedicalCitationsModal from "@/src/Modals/MedicalCitationsModal";
+import eventBus from "@/event";
 import {
   aiCoachService,
   AiChatMessage,
@@ -186,6 +191,10 @@ export default function AiCoachTab() {
   const [quotaLimit, setQuotaLimit] = useState<number>(30);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isKeyboardVisible, setKeyboardVisible] = useState<boolean>(false);
+  const [aiConsentGranted, setAiConsentGranted] = useState<boolean>(true);
+  const [aiConsentModalVisible, setAiConsentModalVisible] = useState<boolean>(false);
+  const [citationsModalVisible, setCitationsModalVisible] = useState<boolean>(false);
+  const pendingPromptRef = useRef<string | null>(null);
 
   const flatListRef = useRef<FlatList>(null);
   const bottomTabBarClearance = 60 + Math.max(insets.bottom, 8);
@@ -266,8 +275,38 @@ export default function AiCoachTab() {
 
   // Load Initial Config and Conversations
   useEffect(() => {
+    checkConsent();
     loadInitialData();
+
+    const onConsentChanged = (evt: any) => {
+      const isGranted = !!evt?.isGranted;
+      setAiConsentGranted(isGranted);
+      if (isGranted) {
+        setAiConsentModalVisible(false);
+      }
+    };
+    eventBus.on("ai-consent-changed", onConsentChanged);
+    return () => {
+      eventBus.off("ai-consent-changed", onConsentChanged);
+    };
   }, []);
+
+  // Sync consent whenever user switches to the AI Coach tab
+  useFocusEffect(
+    useCallback(() => {
+      aiConsentUtils.hasConsented().then((consented) => {
+        setAiConsentGranted(consented);
+        if (consented) {
+          setAiConsentModalVisible(false);
+        }
+      });
+    }, [])
+  );
+
+  const checkConsent = async () => {
+    const consented = await aiConsentUtils.hasConsented();
+    setAiConsentGranted(consented);
+  };
 
   const loadInitialData = async () => {
     try {
@@ -509,6 +548,14 @@ export default function AiCoachTab() {
   const handleSendMessage = async (customPrompt?: string) => {
     const textToSend = customPrompt || inputText.trim();
     if (!textToSend && attachedFiles.length === 0) return;
+
+    // Check AI data sharing consent before sending any personal data
+    const consented = await aiConsentUtils.hasConsented();
+    if (!consented) {
+      pendingPromptRef.current = textToSend;
+      setAiConsentModalVisible(true);
+      return;
+    }
 
     if (quotaRemaining <= 0) {
       Alert.alert(
@@ -778,6 +825,33 @@ export default function AiCoachTab() {
               {quotaRemaining}/{quotaLimit} left
             </Text>
           </View>
+
+          {/* Citations Button */}
+          <TouchableOpacity
+            style={[
+              styles.capsulePill,
+              {
+                backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "#F0F0F5",
+                borderColor: colors.border,
+              },
+            ]}
+            onPress={() => setCitationsModalVisible(true)}
+            activeOpacity={0.7}
+          >
+            <MaterialCommunityIcons
+              name="book-open-outline"
+              size={13}
+              color={colors.brandPurple}
+            />
+            <Text
+              style={[
+                styles.quotaPillText,
+                { color: colors.text, fontWeight: "600", fontSize: 11 },
+              ]}
+            >
+              Citations
+            </Text>
+          </TouchableOpacity>
         </View>
       </View>
 
@@ -1015,9 +1089,26 @@ export default function AiCoachTab() {
                     {/* AI Bubble Footer */}
                     {!isUser && (
                       <View style={[styles.aiFooter, { borderTopColor: colors.divider }]}>
-                        <Text style={[styles.aiDisclaimerTiny, { color: colors.textMuted }]}>
-                          Iness AI guidance
-                        </Text>
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <TouchableOpacity
+                            onPress={() => setCitationsModalVisible(true)}
+                            style={{ flexDirection: "row", alignItems: "center" }}
+                            activeOpacity={0.7}
+                          >
+                            <MaterialCommunityIcons
+                              name="book-open-outline"
+                              size={12}
+                              color={colors.brandPurple}
+                              style={{ marginRight: 4 }}
+                            />
+                            <Text style={[styles.aiDisclaimerTiny, { color: colors.brandPurple, textDecorationLine: "underline" }]}>
+                              Iness AI guidance • View Sources
+                            </Text>
+                          </TouchableOpacity>
+                          <Text style={[styles.aiDisclaimerTiny, { color: colors.textMuted, fontSize: 10, marginTop: 2 }]}>
+                            AI-generated response • May make mistakes. Check important info.
+                          </Text>
+                        </View>
                         <View style={styles.aiActionBtnsRow}>
                           <TouchableOpacity
                             onPress={() => handleCopyMessage(item._id, item.content)}
@@ -1073,6 +1164,35 @@ export default function AiCoachTab() {
               ) : null
             }
           />
+        )}
+
+        {/* Consent Required Notice Banner when user has not yet consented */}
+        {!aiConsentGranted && (
+          <View
+            style={[
+              styles.consentRequiredBanner,
+              {
+                backgroundColor: isDark ? "rgba(151,71,255,0.15)" : "rgba(151,71,255,0.08)",
+                borderColor: colors.brandPurple,
+              },
+            ]}
+          >
+            <View style={{ flex: 1, marginRight: 10 }}>
+              <Text style={[styles.consentBannerTitle, { color: colors.text }]}>
+                AI Permission Required
+              </Text>
+              <Text style={[styles.consentBannerSubtitle, { color: colors.textSecondary }]}>
+                To chat with Iness AI Coach, grant third-party AI processing consent.
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => setAiConsentModalVisible(true)}
+              style={[styles.grantConsentBtn, { backgroundColor: colors.brandPurple }]}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.grantConsentBtnText}>Enable AI</Text>
+            </TouchableOpacity>
+          </View>
         )}
 
         {/* CHATGPT-STYLE INPUT BAR CONTAINER */}
@@ -1166,7 +1286,9 @@ export default function AiCoachTab() {
                   { color: colors.text },
                 ]}
                 placeholder={
-                  quotaRemaining > 0
+                  !aiConsentGranted
+                    ? "Tap 'Enable AI' above to unlock chat..."
+                    : quotaRemaining > 0
                     ? "Message Iness AI..."
                     : "Daily limit reached (30/30)"
                 }
@@ -1175,7 +1297,7 @@ export default function AiCoachTab() {
                 onChangeText={setInputText}
                 multiline
                 maxLength={1000}
-                editable={quotaRemaining > 0 && !loading}
+                editable={aiConsentGranted && quotaRemaining > 0 && !loading}
                 textAlignVertical="center"
                 onFocus={() => {
                   if (messages.length > 0) {
@@ -1192,6 +1314,7 @@ export default function AiCoachTab() {
                   styles.sendArrowBtn,
                   {
                     backgroundColor:
+                      !aiConsentGranted ||
                       (!inputText.trim() && attachedFiles.length === 0) ||
                       loading ||
                       quotaRemaining <= 0
@@ -1199,11 +1322,17 @@ export default function AiCoachTab() {
                         : colors.brandPurple,
                   },
                 ]}
-                onPress={() => handleSendMessage()}
+                onPress={() => {
+                  if (!aiConsentGranted) {
+                    setAiConsentModalVisible(true);
+                    return;
+                  }
+                  handleSendMessage();
+                }}
                 disabled={
-                  (!inputText.trim() && attachedFiles.length === 0) ||
                   loading ||
-                  quotaRemaining <= 0
+                  quotaRemaining <= 0 ||
+                  (aiConsentGranted && !inputText.trim() && attachedFiles.length === 0)
                 }
                 accessibilityLabel="Send message"
               >
@@ -1214,6 +1343,7 @@ export default function AiCoachTab() {
                     name="arrow-up"
                     size={20}
                     color={
+                      !aiConsentGranted ||
                       (!inputText.trim() && attachedFiles.length === 0) ||
                       quotaRemaining <= 0
                         ? colors.sendBtnIconDisabled
@@ -1467,6 +1597,33 @@ export default function AiCoachTab() {
           )}
         </View>
       </Modal>
+
+      {/* APPLE GUIDELINES 5.1.1 & 5.1.2 COMPLIANT AI DATA CONSENT MODAL */}
+      <AiConsentModal
+        visible={aiConsentModalVisible}
+        featureTitle="AI Fitness & Wellness Coach"
+        onAccept={async () => {
+          setAiConsentGranted(true);
+          setAiConsentModalVisible(false);
+          if (pendingPromptRef.current) {
+            const prompt = pendingPromptRef.current;
+            pendingPromptRef.current = null;
+            setTimeout(() => {
+              handleSendMessage(prompt);
+            }, 300);
+          }
+        }}
+        onDecline={() => {
+          setAiConsentModalVisible(false);
+          pendingPromptRef.current = null;
+        }}
+      />
+
+      {/* APPLE GUIDELINE 1.4.1 MEDICAL & SCIENTIFIC CITATIONS MODAL */}
+      <MedicalCitationsModal
+        visible={citationsModalVisible}
+        onClose={() => setCitationsModalVisible(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -1984,5 +2141,35 @@ const styles = StyleSheet.create({
   fullImage: {
     width: SCREEN_WIDTH * 0.95,
     height: "75%",
+  },
+  consentRequiredBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  consentBannerTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  consentBannerSubtitle: {
+    fontSize: 11.5,
+    lineHeight: 15,
+    marginTop: 2,
+  },
+  grantConsentBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  grantConsentBtnText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "700",
   },
 });

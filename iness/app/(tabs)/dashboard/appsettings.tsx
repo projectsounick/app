@@ -29,6 +29,10 @@ import { trackService } from "@/src/services/track.service";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import DailyGoalsModal from "@/src/Modals/DailyGoalsModal";
 import { dailyGoalsService, DailyGoals, DEFAULT_DAILY_GOALS } from "@/src/services/dailyGoals.service";
+import { aiConsentUtils } from "@/src/utils/aiConsentUtils";
+import AiConsentModal from "@/src/Modals/AiConsentModal";
+import PrivacyPolicyModal from "@/src/Modals/PrivacyPolicyModal";
+import eventBus from "@/event";
 
 const { height } = Dimensions.get("window");
 const topPadding = height * 0.05;
@@ -617,8 +621,22 @@ export default function AppSettingsScreen() {
   const [dailyGoalsModalVisible, setDailyGoalsModalVisible] = useState(false);
   const [currentGoals, setCurrentGoals] = useState<DailyGoals>(DEFAULT_DAILY_GOALS);
 
+  // AI & Privacy State
+  const [aiConsentEnabled, setAiConsentEnabled] = useState(false);
+  const [aiConsentModalVisible, setAiConsentModalVisible] = useState(false);
+  const [privacyPolicyModalVisible, setPrivacyPolicyModalVisible] = useState(false);
+
   useEffect(() => {
     dailyGoalsService.getDailyGoals().then(setCurrentGoals);
+    aiConsentUtils.hasConsented().then(setAiConsentEnabled);
+
+    const onConsentChanged = (evt: any) => {
+      setAiConsentEnabled(!!evt?.isGranted);
+    };
+    eventBus.on("ai-consent-changed", onConsentChanged);
+    return () => {
+      eventBus.off("ai-consent-changed", onConsentChanged);
+    };
   }, []);
 
   const notificationInfo = {
@@ -1478,6 +1496,68 @@ export default function AppSettingsScreen() {
                 </View>
               </View>
 
+              {/* Privacy & AI Data Sharing Card */}
+              <View style={styles.card}>
+                <View style={styles.cardHeader}>
+                  <View style={styles.iconContainer}>
+                    <Ionicons
+                      name="shield-checkmark-outline"
+                      size={18}
+                      color={theme.colors.secondPrimary}
+                    />
+                  </View>
+                  <Text style={styles.cardTitle}>Privacy & AI Data Sharing</Text>
+                </View>
+
+                <View style={styles.cardContent}>
+                  <View style={styles.settingRow}>
+                    <View style={{ flex: 1, paddingRight: 12 }}>
+                      <Text style={styles.settingTitle}>Third-Party AI Processing</Text>
+                      <Text style={styles.settingSubtitle}>
+                        Allow Google Gemini to process meal photos and fitness queries. Data is never used to train public models.
+                      </Text>
+                    </View>
+                    <Switch
+                      value={aiConsentEnabled}
+                      onValueChange={async (value) => {
+                        if (value) {
+                          setAiConsentModalVisible(true);
+                        } else {
+                          await aiConsentUtils.revokeConsent();
+                          setAiConsentEnabled(false);
+                          setSnackbarMessage("AI data sharing turned off");
+                          setSnackbarOpen(true);
+                        }
+                      }}
+                      trackColor={{
+                        false: isDark ? "#3A3A3A" : "#D5D5D5",
+                        true: theme.colors.primary,
+                      }}
+                      thumbColor="#FFFFFF"
+                    />
+                  </View>
+
+                  <View style={[styles.settingRow, { borderBottomWidth: 0 }]}>
+                    <TouchableOpacity
+                      onPress={() => setPrivacyPolicyModalVisible(true)}
+                      style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.settingTitle}>Privacy Policy</Text>
+                        <Text style={styles.settingSubtitle}>
+                          Read our complete data collection, use, and third-party AI protection disclosures
+                        </Text>
+                      </View>
+                      <Ionicons
+                        name="chevron-forward"
+                        size={20}
+                        color={theme.colors.text}
+                      />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+
               {/* Logout */}
               <View style={styles.card}>
                 <View style={styles.cardHeader}>
@@ -1633,6 +1713,27 @@ export default function AppSettingsScreen() {
             message={snackbarMessage}
             onDismiss={() => setSnackbarOpen(false)}
             bgColor={theme.colors.background}
+          />
+
+          {/* AI Consent Modal */}
+          <AiConsentModal
+            visible={aiConsentModalVisible}
+            featureTitle="Third-Party AI Services"
+            onAccept={() => {
+              setAiConsentEnabled(true);
+              setAiConsentModalVisible(false);
+              setSnackbarMessage("AI data sharing enabled");
+              setSnackbarOpen(true);
+            }}
+            onDecline={() => {
+              setAiConsentModalVisible(false);
+            }}
+          />
+
+          {/* Privacy Policy Modal */}
+          <PrivacyPolicyModal
+            visible={privacyPolicyModalVisible}
+            onClose={() => setPrivacyPolicyModalVisible(false)}
           />
       </View>
     </SafeAreaView>

@@ -567,7 +567,7 @@ function HealthDashboardContent({
         <TouchableOpacity
           onPress={() => {
             safeRouter.navigate({
-              pathname: "/(tabs)/dashboard/track",
+              pathname: "/dashboard/track",
               params: { tab: "Steps" },
             } as any);
           }}
@@ -727,7 +727,7 @@ function HealthDashboardContent({
         <TouchableOpacity
           onPress={() => {
             safeRouter.navigate({
-              pathname: "/(tabs)/dashboard/track",
+              pathname: "/dashboard/track",
               params: { tab: "Sleep" },
             } as any);
           }}
@@ -946,7 +946,7 @@ function HealthDashboardContent({
           <TouchableOpacity
             onPress={() =>
               safeRouter.navigate({
-                pathname: "/(tabs)/dashboard/track",
+                pathname: "/dashboard/track",
                 params: { tab: "Water" },
               } as any)
             }

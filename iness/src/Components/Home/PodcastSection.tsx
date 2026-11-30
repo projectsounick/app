@@ -100,7 +100,7 @@ function PodcastMediaCard({ loggedUser }: PodcastMediaCardInterface) {
 
         <TouchableOpacity
           style={{ flexDirection: "row", alignItems: "center" }}
-          onPress={() => safeRouter.navigate("/(tabs)/dashboard/media")}
+          onPress={() => safeRouter.navigate("/dashboard/media")}
           accessibilityRole="button"
           accessibilityLabel="See all podcasts"
         >

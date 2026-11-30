@@ -27,6 +27,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import eventBus from "@/event";
 import { captureRef } from "react-native-view-shot";
 import * as Sharing from "expo-sharing";
+import { useSelector } from "react-redux";
+import { RootState } from "@/store";
 
 // Circular Progress Component using react-native-svg
 const MacroCircleProgress = memo(function MacroCircleProgress({
@@ -317,7 +319,7 @@ const MealTrackingCard = memo(function MealTrackingCard() {
   const loggedCount = data?.loggedCount ?? 0;
   const maxMeals = data?.maxMeals ?? 6;
   const remainingMeals = data?.remainingMeals ?? maxMeals;
-  const streak = data?.streak ?? 0;
+  const mainStreak = useSelector((state: RootState) => state?.streak?.totalStreak ?? 0);
 
   const bgCircleColor = isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)";
 
@@ -484,77 +486,9 @@ const MealTrackingCard = memo(function MealTrackingCard() {
         </TouchableOpacity>
       )}
 
-      {/* EXPANDED CONTENT: STREAK & REMAINING MEALS PILL BAR */}
+      {/* EXPANDED CONTENT: REMAINING MEALS PILL BAR */}
       {!isCollapsed && (
         <>
-          {/* DAILY NUTRITION STREAK BADGE */}
-          <View
-            style={[
-              styles.streakBanner,
-              {
-                backgroundColor:
-                  streak > 0
-                    ? isDark
-                      ? "rgba(255, 107, 0, 0.12)"
-                      : "rgba(255, 107, 0, 0.08)"
-                    : isDark
-                    ? "rgba(255, 255, 255, 0.03)"
-                    : "rgba(0, 0, 0, 0.02)",
-                borderColor:
-                  streak > 0
-                    ? "rgba(255, 107, 0, 0.28)"
-                    : theme.colors.border,
-              },
-            ]}
-          >
-            <View style={styles.streakLeft}>
-              <Text style={styles.streakFlameIcon}>🔥</Text>
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={[
-                    styles.streakTitleText,
-                    {
-                      color:
-                        streak > 0
-                          ? isDark
-                            ? "#FFA756"
-                            : "#E65100"
-                          : theme.colors.text,
-                    },
-                  ]}
-                >
-                  {streak > 0
-                    ? `${streak}-Day Meal Logging Streak`
-                    : "Start Your Meal Logging Streak"}
-                </Text>
-                <Text
-                  style={[
-                    styles.streakSubText,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
-                  {streak > 0
-                    ? "Maintained by logging at least 1 meal before midnight"
-                    : "Log a meal today before midnight to ignite your streak!"}
-                </Text>
-              </View>
-            </View>
-
-            {streak > 0 && (
-              <View style={styles.streakBadgeRight}>
-                <LinearGradient
-                  colors={["#FF6B00", "#FF4500"]}
-                  style={styles.streakNumberBadge}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                >
-                  <Text style={styles.streakNumberText}>{streak}</Text>
-                  <Text style={styles.streakNumberLabel}>DAYS</Text>
-                </LinearGradient>
-              </View>
-            )}
-          </View>
-
           {/* PILL BAR: REMAINING MEALS BADGE & CALORIE SUMMARY */}
           <View
             style={[
@@ -829,9 +763,9 @@ const MealTrackingCard = memo(function MealTrackingCard() {
 
           {/* Streak Tag */}
           <View style={styles.storyCoachBox}>
-            <Text style={styles.storyCoachTitle}>LOGGING STREAK</Text>
+            <Text style={styles.storyCoachTitle}>ACTIVE STREAK</Text>
             <Text style={styles.storyCoachText}>
-              🔥 {streak} Consecutive Days Logged
+              🔥 {mainStreak} Active Days Streak
             </Text>
           </View>
 

@@ -30,6 +30,8 @@ import { blogService } from "@/src/services/blog.Service";
 import CustomSnackbar from "@/src/modules/Snackbar";
 
 import NormalHeader from "@/src/modules/NormalHeader";
+import MedicalCitationsModal from "@/src/Modals/MedicalCitationsModal";
+import { TouchableOpacity } from "react-native";
 
 export default function BlogDetailsScreen() {
   const theme = useGlobalTheme();
@@ -39,6 +41,7 @@ export default function BlogDetailsScreen() {
 
   const [blogData, setBlogData] = useState<Blog | null>(null);
   const [loading, setLoading] = useState(false);
+  const [citationsModalVisible, setCitationsModalVisible] = useState(false);
   const [snackbarOpen, setSnackbarOpen] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState("");
   /// function for fetching the notificaitons ---------------------------/
@@ -259,13 +262,36 @@ export default function BlogDetailsScreen() {
                     color: isDark ? theme.colors.textWhite : theme.colors.textSecondary,
                     lineHeight: responsiveFontSize(20),
                     fontWeight: "500",
+                    marginBottom: responsiveSpacing(10),
                   }}
                 >
                   If this blog contains health or medical information, please note
                   that it is for informational purposes only and is not intended as
-                  medical advice. Always consult with a qualified healthcare
+                  medical advice, diagnosis, or treatment. Always consult with a qualified healthcare
                   provider for personalized medical guidance.
                 </Text>
+
+                <TouchableOpacity
+                  onPress={() => setCitationsModalVisible(true)}
+                  style={{
+                    alignSelf: "flex-start",
+                    paddingVertical: responsiveSpacing(6),
+                    paddingHorizontal: responsiveSpacing(12),
+                    borderRadius: responsiveSpacing(8),
+                    backgroundColor: theme.colors.secondPrimary,
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text
+                    style={{
+                      fontSize: responsiveFontSize(12),
+                      color: "#FFFFFF",
+                      fontWeight: "700",
+                    }}
+                  >
+                    View Official Health & Medical Citations →
+                  </Text>
+                </TouchableOpacity>
               </View>
             </ScrollView>
           )
@@ -471,13 +497,36 @@ export default function BlogDetailsScreen() {
                         color: theme.colors.textSecondary,
                         lineHeight: responsiveFontSize(20),
                         fontWeight: "500",
+                        marginBottom: responsiveSpacing(10),
                       }}
                     >
                       If this blog contains health or medical information, please note
                       that it is for informational purposes only and is not intended as
-                      medical advice. Always consult with a qualified healthcare
+                      medical advice, diagnosis, or treatment. Always consult with a qualified healthcare
                       provider for personalized medical guidance.
                     </Text>
+
+                    <TouchableOpacity
+                      onPress={() => setCitationsModalVisible(true)}
+                      style={{
+                        alignSelf: "flex-start",
+                        paddingVertical: responsiveSpacing(6),
+                        paddingHorizontal: responsiveSpacing(12),
+                        borderRadius: responsiveSpacing(8),
+                        backgroundColor: theme.colors.secondPrimary,
+                      }}
+                      activeOpacity={0.8}
+                    >
+                      <Text
+                        style={{
+                          fontSize: responsiveFontSize(12),
+                          color: "#FFFFFF",
+                          fontWeight: "700",
+                        }}
+                      >
+                        View Official Health & Medical Citations →
+                      </Text>
+                    </TouchableOpacity>
                   </View>
                 </ScrollView>
               )
@@ -491,6 +540,12 @@ export default function BlogDetailsScreen() {
           />
         </SafeAreaView>
       )}
+
+      {/* Citations Modal for Blog Medical/Health Info */}
+      <MedicalCitationsModal
+        visible={citationsModalVisible}
+        onClose={() => setCitationsModalVisible(false)}
+      />
     </>
   );
 }

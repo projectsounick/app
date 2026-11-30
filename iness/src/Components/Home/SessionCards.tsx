@@ -59,30 +59,72 @@ const UpcomingSessionsCard = memo(() => {
   const [scrollX] = useState(() => new Animated.Value(0));
   const scrollRef = useRef<ScrollView>(null);
 
-  // Sort by date (newest first) and take 5
-  const latestSessions = useMemo(
-    () =>
-      [...sessionsData]
-        .sort(
-          (a, b) =>
-            new Date(b.sessionDate).getTime() - new Date(a.sessionDate).getTime()
-        )
-        .slice(0, 5),
-    [sessionsData]
-  );
+  // Helper to parse session datetime to timestamp
+  const getSessionTimestamp = (session: any) => {
+    try {
+      const baseDate = new Date(session.sessionDate);
+      if (session.sessionTime) {
+        const parts = session.sessionTime.split(":");
+        if (parts.length >= 2) {
+          baseDate.setHours(parseInt(parts[0], 10) || 0, parseInt(parts[1], 10) || 0, 0, 0);
+        }
+      }
+      return baseDate.getTime();
+    } catch {
+      return new Date(session.sessionDate).getTime() || 0;
+    }
+  };
 
-  // Scroll to middle card after layout is ready (especially important for Android)
+  // Sort chronologically ascending (Past -> Today -> Future)
+  const orderedSessions = useMemo(() => {
+    return [...sessionsData].sort(
+      (a, b) => getSessionTimestamp(a) - getSessionTimestamp(b)
+    );
+  }, [sessionsData]);
+
+  // Identify index of today's session or nearest upcoming session
+  const targetInitialIndex = useMemo(() => {
+    if (orderedSessions.length === 0) return 0;
+
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const todayEnd = new Date();
+    todayEnd.setHours(23, 59, 59, 999);
+
+    // 1. Look for today's session first
+    const todayIndex = orderedSessions.findIndex((s) => {
+      const sessionDate = new Date(s.sessionDate);
+      return (
+        sessionDate.getFullYear() === todayStart.getFullYear() &&
+        sessionDate.getMonth() === todayStart.getMonth() &&
+        sessionDate.getDate() === todayStart.getDate()
+      );
+    });
+
+    if (todayIndex !== -1) return todayIndex;
+
+    // 2. Next, look for the first upcoming session (greater than right now)
+    const nowTime = Date.now();
+    const upcomingIndex = orderedSessions.findIndex(
+      (s) => getSessionTimestamp(s) >= nowTime
+    );
+
+    if (upcomingIndex !== -1) return upcomingIndex;
+
+    // 3. Fallback: all sessions in the past, show the most recent one (last card)
+    return orderedSessions.length - 1;
+  }, [orderedSessions]);
+
+  // Auto-focus on today or nearest session after layout is ready
   useEffect(() => {
-    if (layoutReady && latestSessions.length > 0 && scrollRef.current) {
-      const middleIndex = Math.floor(latestSessions.length / 2);
-      const initialScrollX = middleIndex * (cardWidth + SPACING);
+    if (layoutReady && orderedSessions.length > 0 && scrollRef.current) {
+      const initialScrollX = targetInitialIndex * (cardWidth + SPACING);
       
       // Initialize scrollX value immediately so cards render with correct scale
       scrollX.setValue(initialScrollX);
       
       // Use requestAnimationFrame for Android to ensure layout is complete
       if (Platform.OS === 'android') {
-        // Double RAF for Android to ensure layout is fully complete
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             setTimeout(() => {
@@ -91,13 +133,12 @@ const UpcomingSessionsCard = memo(() => {
           });
         });
       } else {
-        // For iOS, a single RAF is usually enough
         requestAnimationFrame(() => {
           scrollRef.current?.scrollTo({ x: initialScrollX, animated: false });
         });
       }
     }
-  }, [cardWidth, layoutReady, latestSessions.length, scrollX]);
+  }, [cardWidth, layoutReady, orderedSessions.length, targetInitialIndex, scrollX]);
   const mainCardPadding = screenHeight < 700 ? 12 : screenHeight < 900 ? 14 : 16;
 
   return (
@@ -156,7 +197,7 @@ const UpcomingSessionsCard = memo(() => {
           </Text>
         </View>
 
-        {latestSessions.length > 0 && (
+        {orderedSessions.length > 0 && (
           <TouchableOpacity
             style={{ flexDirection: "row", alignItems: "center" }}
             onPress={() => {
@@ -187,7 +228,7 @@ const UpcomingSessionsCard = memo(() => {
       </View>
 
       {/* Carousel or Empty State */}
-      {latestSessions.length === 0 ? (
+      {orderedSessions.length === 0 ? (
         <View
           style={{
             backgroundColor: theme.colors.background,
@@ -229,7 +270,7 @@ const UpcomingSessionsCard = memo(() => {
           </Text>
 
           <TouchableOpacity
-            onPress={() => safeRouter.navigate("/(tabs)/dashboard/tabs/train")}
+            onPress={() => safeRouter.navigate("/dashboard/tabs/train")}
             style={{
               backgroundColor: theme.colors.success,
               paddingVertical: 12,
@@ -284,7 +325,7 @@ const UpcomingSessionsCard = memo(() => {
             )}
             scrollEventThrottle={16}
           >
-            {latestSessions.map((session, index) => {
+            {orderedSessions.map((session, index) => {
               const inputRange = [
                 (index - 1) * (cardWidth + SPACING),
                 index * (cardWidth + SPACING),

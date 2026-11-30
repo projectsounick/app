@@ -7,7 +7,14 @@ import { SliceKey } from "@/sliceRegistery";
 import useFetchMultipleStoreDataHook from "@/hooks/useMultipleDataStoreHook";
 import { RootState } from "@/store";
 import React, { useCallback, useMemo, useState, useEffect } from "react";
-import { View, Text, Animated, TouchableOpacity, ScrollView } from "react-native";
+import {
+  View,
+  Text,
+  Animated,
+  TouchableOpacity,
+  ScrollView,
+  RefreshControl,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useSelector } from "react-redux";
 import TrainerShimmer from "@/src/modules/Shimmer/TrainerShimmer";
@@ -18,84 +25,138 @@ import { otherService } from "@/src/services/singleService.service";
 import eventBus from "@/event";
 import { useGlobalTheme } from "@/src/Theme/ThemeContext";
 import CustomSnackbar from "@/src/modules/Snackbar";
+import { CacheTTL } from "@/utils/apiCache";
 
 export default function TrainScreen() {
   const theme = useGlobalTheme();
 
-
   const [activeTab, setActiveTab] = useState<"available" | "current">(
     "current"
   );
+  const [refreshing, setRefreshing] = useState(false);
 
-  const configs: any = useMemo(
+  // Redux store state
+  const activePlans = useSelector((state: RootState) => state.plan.activePlans);
+  const activeServices = useSelector((state: RootState) => state.plan.activeServices);
+  const activeManualPlan = useSelector((state: RootState) => state.plan.activeManualPlan);
+  const plans = useSelector((state: RootState) => state.plan.plans);
+
+  // High priority - needed immediately for Current Plans tab
+  // Enable cache + stale-while-revalidate so UI loads in <50ms if data was cached!
+  const currentTabConfigs: any = useMemo(
     () => [
-      // High priority - needed for "Current Plans" tab (default view)
       {
         sliceKey: "activePlans" as SliceKey,
         fetchFunction: planService.getActivePlans,
         priority: "high" as const,
-        enableCache: false,
+        enableCache: true,
+        cacheTTL: CacheTTL.FIVE_MINUTES,
+        staleWhileRevalidate: true,
       },
       {
         sliceKey: "activeManualPlan" as SliceKey,
         fetchFunction: manualWorkoutPlanService.getUserActiveManualPlan,
         priority: "high" as const,
-        enableCache: false,
+        enableCache: true,
+        cacheTTL: CacheTTL.FIVE_MINUTES,
+        staleWhileRevalidate: true,
       },
       {
         sliceKey: "activeServices" as SliceKey,
         fetchFunction: sessionService.getServices,
         priority: "high" as const,
-        enableCache: false,
+        enableCache: true,
+        cacheTTL: CacheTTL.FIVE_MINUTES,
+        staleWhileRevalidate: true,
       },
-      // Lower priority - needed for "Available Plans" tab
+    ],
+    []
+  );
+
+  // Lower priority - only needed when switching to Available Plans tab
+  const availableTabConfigs: any = useMemo(
+    () => [
       {
         sliceKey: "dietPlan" as SliceKey,
         fetchFunction: planService.getDietPlans,
         priority: "low" as const,
         enableCache: true,
-        cacheTTL: 10 * 60 * 1000,
+        cacheTTL: CacheTTL.ONE_HOUR,
+        staleWhileRevalidate: true,
       },
       {
         sliceKey: "plan" as SliceKey,
         fetchFunction: planService.getAllPlans,
         priority: "low" as const,
-        enableCache: false,
-        cacheTTL: 30 * 60 * 1000, // 30 minutes - available plans rarely change
+        enableCache: true,
+        cacheTTL: CacheTTL.ONE_HOUR,
+        staleWhileRevalidate: true,
       },
       {
         sliceKey: "availableSessions" as SliceKey,
         fetchFunction: otherService.getAvailableServices,
         priority: "low" as const,
         enableCache: true,
-        cacheTTL: 10 * 60 * 1000,
+        cacheTTL: CacheTTL.ONE_HOUR,
+        staleWhileRevalidate: true,
       },
     ],
     []
   );
 
+  // Always fetch current plans with stale-while-revalidate
   const {
-    loading,
+    loading: currentLoading,
+    fetchAll: refetchCurrent,
     snackbarVisible,
     snackbarMessage,
     setSnackbarVisible,
-  } = useFetchMultipleStoreDataHook(configs, true, true); // Enable priority loading
+  } = useFetchMultipleStoreDataHook(currentTabConfigs, true, true);
+
+  // Only auto-fetch available plans when the user opens the Available tab or has switched to it!
+  const hasAvailableTabBeenOpened = activeTab === "available" || (plans && plans.length > 0);
+  const {
+    loading: availableLoading,
+    fetchAll: refetchAvailable,
+  } = useFetchMultipleStoreDataHook(availableTabConfigs, hasAvailableTabBeenOpened, false);
+
+  // Has existing data to render immediately without showing a blank shimmer
+  const hasExistingCurrentData =
+    (activePlans && activePlans.length > 0) ||
+    (activeServices && activeServices.length > 0) ||
+    !!activeManualPlan;
+
+  // Only show full shimmer if we literally have zero existing data to display
+  const showShimmer = currentLoading && !hasExistingCurrentData && activeTab === "current";
+
   const [translateX] = useState(
     () => new Animated.Value(activeTab === "current" ? 0 : 1)
   );
 
-  const handlePress = useCallback((tab: "current" | "available") => {
-    setActiveTab(tab);
-    Animated.timing(translateX, {
-      toValue: tab === "current" ? 0 : 1,
-      duration: 250, // toggle animation
-      useNativeDriver: true,
-    }).start();
-  }, [translateX]);
+  const handlePress = useCallback(
+    (tab: "current" | "available") => {
+      setActiveTab(tab);
+      Animated.timing(translateX, {
+        toValue: tab === "current" ? 0 : 1,
+        duration: 250, // toggle animation
+        useNativeDriver: true,
+      }).start();
+    },
+    [translateX]
+  );
 
-  // Get current plans and services from Redux to check
-  const activePlans = useSelector((state: RootState) => state.plan.activePlans);
-  const activeServices = useSelector((state: RootState) => state.plan.activeServices);
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      if (activeTab === "current") {
+        await refetchCurrent();
+      } else {
+        await refetchAvailable();
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  }, [activeTab, refetchCurrent, refetchAvailable]);
 
   // Listen for events from ButtonSection
   useEffect(() => {
@@ -155,7 +216,7 @@ export default function TrainScreen() {
         attempts++;
         
         // If still loading, wait a bit more
-        if (loading) {
+        if (currentLoading) {
           if (attempts < maxAttempts) {
             schedule(checkAfterLoad, 200);
           } else {
@@ -307,14 +368,14 @@ export default function TrainScreen() {
       timers.forEach(clearTimeout);
       timers.clear();
     };
-  }, [activeTab, loading, activePlans, activeServices, handlePress]);
+  }, [activeTab, currentLoading, activePlans, activeServices, handlePress]);
   return (
     <>
       <SafeAreaView
         style={{ flex: 1, backgroundColor: theme.colors.backgroundSecondary }}
         edges={["left", "right"]}
       >
-      {loading ? (
+      {showShimmer ? (
         <View
           style={{
             flexDirection: "row",
@@ -443,9 +504,21 @@ export default function TrainScreen() {
               paddingHorizontal: 16,
             }}
             showsVerticalScrollIndicator={true}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                tintColor={theme.colors.success}
+                colors={[theme.colors.success]}
+              />
+            }
           >
             {activeTab === "current" ? (
               <CurrentPlans isActive={true} />
+            ) : availableLoading && (!plans || plans.length === 0) ? (
+              <View style={{ marginTop: 20 }}>
+                <TrainerShimmer screenName="train" />
+              </View>
             ) : (
               <AvailablePlans />
             )}

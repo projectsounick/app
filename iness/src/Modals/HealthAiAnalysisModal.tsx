@@ -19,6 +19,7 @@ import * as Sharing from "expo-sharing";
 import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
 import { trackService } from "../services/track.service";
 import dayjs from "dayjs";
+import MedicalCitationsModal from "./MedicalCitationsModal";
 
 const { height: screenHeight, width: screenWidth } = Dimensions.get("window");
 
@@ -72,6 +73,7 @@ export default function HealthAiAnalysisModal({
   const [savingToDb, setSavingToDb] = useState<boolean>(false);
   const [isSaved, setIsSaved] = useState<boolean>(false);
   const [sharingStory, setSharingStory] = useState<boolean>(false);
+  const [citationsModalVisible, setCitationsModalVisible] = useState<boolean>(false);
 
   if (!data) return null;
 
@@ -591,6 +593,54 @@ export default function HealthAiAnalysisModal({
                 </Text>
               </View>
             ) : null}
+
+            {/* Apple Guideline 1.4.1 Scientific Citations Footer Banner */}
+            <View
+              style={[
+                styles.citationDisclaimerCard,
+                {
+                  backgroundColor: isDark
+                    ? "rgba(151,71,255,0.12)"
+                    : "rgba(151,71,255,0.08)",
+                  borderColor: primaryColor,
+                },
+              ]}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 6 }}>
+                <MaterialCommunityIcons
+                  name="shield-check"
+                  size={18}
+                  color={primaryColor}
+                  style={{ marginRight: 6 }}
+                />
+                <Text style={[styles.citationDisclaimerTitle, { color: primaryColor }]}>
+                  Evidence-Based Health References
+                </Text>
+              </View>
+              <Text style={[styles.citationDisclaimerText, { color: theme.colors.textSecondary }]}>
+                Metrics and recommendations are aligned with CDC Physical Activity Guidelines,
+                National Sleep Foundation duration standards, and USDA dietary guidelines.
+                Calculations are for fitness insights only, not medical diagnosis.
+              </Text>
+              <Text style={{ fontSize: 11, color: theme.colors.textMuted, fontStyle: "italic", marginBottom: 10 }}>
+                AI-generated analysis • Recommendations may contain inaccuracies. Verify with a qualified health professional.
+              </Text>
+              <TouchableOpacity
+                onPress={() => setCitationsModalVisible(true)}
+                style={[styles.citationLinkButton, { borderColor: primaryColor }]}
+                activeOpacity={0.75}
+              >
+                <MaterialCommunityIcons
+                  name="book-open-outline"
+                  size={15}
+                  color={primaryColor}
+                  style={{ marginRight: 6 }}
+                />
+                <Text style={[styles.citationLinkButtonText, { color: primaryColor }]}>
+                  View Full Medical Citations & Source Links →
+                </Text>
+              </TouchableOpacity>
+            </View>
           </ScrollView>
 
           {/* Bottom Action Bar: Save to DB + Share to Story + Done */}
@@ -773,6 +823,12 @@ export default function HealthAiAnalysisModal({
           </View>
         </View>
       </View>
+
+      {/* APPLE GUIDELINE 1.4.1 MEDICAL CITATIONS MODAL */}
+      <MedicalCitationsModal
+        visible={citationsModalVisible}
+        onClose={() => setCitationsModalVisible(false)}
+      />
     </Modal>
   );
 }
@@ -1217,5 +1273,36 @@ const styles = StyleSheet.create({
     color: "rgba(255,255,255,0.35)",
     fontSize: 10,
     fontWeight: "600",
+  },
+  citationDisclaimerCard: {
+    marginHorizontal: 16,
+    marginTop: 14,
+    marginBottom: 8,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  citationDisclaimerTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  citationDisclaimerText: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginBottom: 10,
+  },
+  citationLinkButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    backgroundColor: "transparent",
+  },
+  citationLinkButtonText: {
+    fontSize: 12,
+    fontWeight: "700",
   },
 });

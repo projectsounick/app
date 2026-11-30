@@ -33,6 +33,8 @@ import CustomSnackbar from "@/src/modules/Snackbar";
 import TrackShimmer from "@/src/modules/Shimmer/TrackShimmer";
 import HealthAiAnalysisModal, { HealthAiAnalysisData } from "@/src/Modals/HealthAiAnalysisModal";
 import HealthAiHistoryModal from "@/src/Modals/HealthAiHistoryModal";
+import AiConsentModal from "@/src/Modals/AiConsentModal";
+import { aiConsentUtils } from "@/src/utils/aiConsentUtils";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
 
@@ -152,6 +154,8 @@ export default function TrackingGraphPage() {
   const [aiModalVisible, setAiModalVisible] = useState(false);
   const [historyModalVisible, setHistoryModalVisible] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiConsentModalVisible, setAiConsentModalVisible] = useState(false);
+  const pendingAiTypeRef = useRef<"steps" | "sleep" | null>(null);
   const [aiAnalysisData, setAiAnalysisData] = useState<HealthAiAnalysisData | null>(null);
   const [aiQuota, setAiQuota] = useState<{
     remainingCount: number;
@@ -187,6 +191,14 @@ export default function TrackingGraphPage() {
   const handleRequestAiAnalysis = useCallback(
     async (type: "steps" | "sleep") => {
       if (aiLoading) return;
+
+      // Check unified AI consent before transmitting data
+      const hasConsented = await aiConsentUtils.hasConsented();
+      if (!hasConsented) {
+        pendingAiTypeRef.current = type;
+        setAiConsentModalVisible(true);
+        return;
+      }
 
       // Check daily limit (2 per day per user)
       if (aiQuota && aiQuota.remainingCount <= 0) {
@@ -2815,6 +2827,30 @@ export default function TrackingGraphPage() {
         onSelectAnalysis={(analysis, type) => {
           setAiAnalysisData(analysis);
           setAiModalVisible(true);
+        }}
+      />
+
+      {/* Unified AI Consent Modal */}
+      <AiConsentModal
+        visible={aiConsentModalVisible}
+        featureTitle="Steps & Sleep AI Health Insights"
+        onAccept={() => {
+          setAiConsentModalVisible(false);
+          if (pendingAiTypeRef.current) {
+            const nextType = pendingAiTypeRef.current;
+            pendingAiTypeRef.current = null;
+            setTimeout(() => {
+              handleRequestAiAnalysis(nextType);
+            }, 300);
+          }
+        }}
+        onDecline={() => {
+          setAiConsentModalVisible(false);
+          pendingAiTypeRef.current = null;
+        }}
+        onClose={() => {
+          setAiConsentModalVisible(false);
+          pendingAiTypeRef.current = null;
         }}
       />
     </>

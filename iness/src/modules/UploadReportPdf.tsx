@@ -15,6 +15,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useGlobalTheme, useTheme } from "../Theme/ThemeContext";
 import { userService } from "../services/user.service";
 import { uploadToAzureFromExpo } from "@/utils/azureUtils";
+import MedicalCitationsModal from "../Modals/MedicalCitationsModal";
 
 const { width } = Dimensions.get("window");
 
@@ -32,6 +33,7 @@ const HealthReportUploader = ({
   const [loading, setLoading] = useState(false);
   const [uploadedUrl, setUploadedUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string>("");
+  const [citationsModalVisible, setCitationsModalVisible] = useState(false);
 
   const checkPermission = async () => {
     const granted = await new Promise<boolean>((resolve) => {
@@ -215,15 +217,40 @@ const HealthReportUploader = ({
                 fontSize: theme.fontSizes.small,
                 fontFamily: theme.fonts.regular,
                 color: theme.colors.textMuted,
-                marginBottom: 20,
+                marginBottom: 14,
                 lineHeight: 16,
                 fontStyle: "italic",
               }}
             >
-              Note: Recommendations provided are for informational purposes only
-              and are not a substitute for professional medical advice. Always
+              Note: Recommendations provided are for informational fitness purposes only
+              and are not a substitute for professional medical advice, diagnosis, or clinical treatment. Always
               consult with a qualified healthcare provider.
             </Text>
+
+            <TouchableOpacity
+              onPress={() => setCitationsModalVisible(true)}
+              style={{
+                marginBottom: 16,
+                paddingVertical: 6,
+                paddingHorizontal: 12,
+                borderRadius: 8,
+                backgroundColor: isDark ? "rgba(151,71,255,0.15)" : "rgba(151,71,255,0.08)",
+                borderWidth: 1,
+                borderColor: theme.colors.secondPrimary,
+              }}
+              activeOpacity={0.7}
+            >
+              <Text
+                style={{
+                  color: theme.colors.secondPrimary,
+                  fontSize: 12,
+                  fontFamily: theme.fonts.medium,
+                  fontWeight: "600",
+                }}
+              >
+                View Scientific Citations & Health Guidelines →
+              </Text>
+            </TouchableOpacity>
 
             {loading ? (
               <View
@@ -291,6 +318,11 @@ const HealthReportUploader = ({
           </View>
         </View>
       </View>
+
+      <MedicalCitationsModal
+        visible={citationsModalVisible}
+        onClose={() => setCitationsModalVisible(false)}
+      />
     </Modal>
   );
 };

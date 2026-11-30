@@ -12,6 +12,8 @@ const handleYourPurchases = () => safeRouter.navigate("/dashboard/purchases");
 const handleMeasurements = () => safeRouter.navigate("/dashboard/measurement");
 const handleWeightTrack = () => safeRouter.navigate("/dashboard/trackWeight");
 const handleAppSettings = () => safeRouter.navigate("/dashboard/appsettings");
+const handleMedicalCitations = () => safeRouter.navigate("/dashboard/medicalcitations" as any);
+const handleHealthReport = () => safeRouter.navigate("/dashboard/healthreport" as any);
 const handleAdditionalInfo = () => safeRouter.navigate("/dashboard/additionalinfo");
 const handleMeditation = () => safeRouter.navigate("/dashboard/meditation");
 const handleTrainers = () => safeRouter.navigate("/dashboard/trainers");
@@ -54,6 +56,11 @@ export default function SettingsList() {
       onPress: handleTrainers,
     },
     {
+      icon: "document-text-outline",
+      label: "Health Report",
+      onPress: handleHealthReport,
+    },
+    {
       icon: "settings-outline",
       label: "App Settings",
       onPress: handleAppSettings,
@@ -87,6 +94,11 @@ export default function SettingsList() {
       icon: "scale-outline",
       label: "Measurements",
       onPress: handleMeasurements,
+    },
+    {
+      icon: "book-outline",
+      label: "Medical & Health Citations",
+      onPress: handleMedicalCitations,
     },
     {
       icon: "information-circle-outline",

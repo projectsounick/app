@@ -434,7 +434,7 @@ const PaymentSuccessScreen = () => {
                 }}
               >
                 <TouchableOpacity
-                  onPress={() => router.replace("/(tabs)/dashboard/purchases")}
+                  onPress={() => router.replace("/dashboard/purchases")}
                   activeOpacity={0.8}
                   style={{
                     width: "100%",
@@ -538,7 +538,7 @@ const PaymentSuccessScreen = () => {
               <>
                 {/* Go to Cart Button */}
                 <TouchableOpacity
-                  onPress={() => router.replace("/(tabs)/dashboard/cart")}
+                  onPress={() => router.replace("/dashboard/cart")}
                   style={{
                     backgroundColor: theme.colors.success,
                     paddingVertical: 14,
@@ -569,7 +569,7 @@ const PaymentSuccessScreen = () => {
 
                 {/* Plans Button */}
                 <TouchableOpacity
-                  onPress={() => router.replace("/(tabs)/dashboard/tabs/train")}
+                  onPress={() => router.replace("/dashboard/tabs/train")}
                   style={{
                     backgroundColor: theme.colors.backgroundCardLight,
                     paddingVertical: 14,
@@ -597,7 +597,7 @@ const PaymentSuccessScreen = () => {
 
                 {/* Continue Exploring Button */}
                 <TouchableOpacity
-                  onPress={() => router.replace("/(tabs)/dashboard/tabs")}
+                  onPress={() => router.replace("/dashboard/tabs")}
                   style={{
                     paddingTop: 14,
                     paddingBottom: 20,
@@ -623,7 +623,7 @@ const PaymentSuccessScreen = () => {
               <>
                 {/* See my plans Button for Success */}
                 <TouchableOpacity
-                  onPress={() => router.replace("/(tabs)/dashboard/tabs/train")}
+                  onPress={() => router.replace("/dashboard/tabs/train")}
                   style={{
                     backgroundColor: theme.colors.success,
                     paddingVertical: 14,
@@ -654,7 +654,7 @@ const PaymentSuccessScreen = () => {
 
                 {/* Continue Exploring Button */}
                 <TouchableOpacity
-                  onPress={() => router.replace("/(tabs)/dashboard/tabs")}
+                  onPress={() => router.replace("/dashboard/tabs")}
                   style={{
                     paddingTop: 14,
                     paddingBottom: 20,
@@ -678,7 +678,7 @@ const PaymentSuccessScreen = () => {
               </>
             ) : (
               <TouchableOpacity
-                onPress={() => router.replace("/(tabs)/dashboard/cart")}
+                onPress={() => router.replace("/dashboard/cart")}
                 style={{
                   backgroundColor: theme.colors.success,
                   paddingVertical: 14,

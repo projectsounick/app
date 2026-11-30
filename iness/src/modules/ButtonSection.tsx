@@ -189,7 +189,7 @@ function FloatingOptions() {
       if (planType) {
         // Navigate to train screen first
         const navigationStarted = safeRouter.navigate(
-          "/(tabs)/dashboard/tabs/train"
+          "/dashboard/tabs/train"
         );
         if (!navigationStarted) return;
         // Wait longer to ensure train screen is mounted and data fetch has started
@@ -208,7 +208,7 @@ function FloatingOptions() {
         const isOnline = label === "Online Class";
         // Navigate to train screen first
         const navigationStarted = safeRouter.navigate(
-          "/(tabs)/dashboard/tabs/train"
+          "/dashboard/tabs/train"
         );
         if (!navigationStarted) return;
         // Wait longer to ensure train screen is mounted and data fetch has started

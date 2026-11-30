@@ -109,7 +109,7 @@ function CartScreen() {
         createdOrderId = orderId;
         await AsyncStorage.setItem("currentOrderId", orderId);
         await AsyncStorage.removeItem("paymentError");
-        safeRouter.replace("/(tabs)/dashboard/paymentsuccess");
+        safeRouter.replace("/dashboard/paymentsuccess");
         return;
       }
 
@@ -174,7 +174,7 @@ function CartScreen() {
         await AsyncStorage.removeItem("paymentError");
       }
 
-      safeRouter.replace("/(tabs)/dashboard/paymentsuccess");
+      safeRouter.replace("/dashboard/paymentsuccess");
     } catch (error: any) {
       const errorMessage = extractRazorpayErrorMessage(error);
 
@@ -188,7 +188,7 @@ function CartScreen() {
           if (statusResponse?.success && resolvedStatus === "success") {
             await AsyncStorage.setItem("currentOrderId", createdOrderId);
             await AsyncStorage.removeItem("paymentError");
-            safeRouter.replace("/(tabs)/dashboard/paymentsuccess");
+            safeRouter.replace("/dashboard/paymentsuccess");
             return;
           }
         } catch (_statusError) {
@@ -205,7 +205,7 @@ function CartScreen() {
       } else {
         await AsyncStorage.removeItem("currentOrderId");
       }
-      safeRouter.replace("/(tabs)/dashboard/paymentsuccess");
+      safeRouter.replace("/dashboard/paymentsuccess");
     } finally {
       checkoutInProgressRef.current = false;
       setLoading(false);

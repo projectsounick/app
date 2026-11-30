@@ -59,7 +59,7 @@ const FeatureBanner = memo(() => {
     : ["#FFFFFF", "#FFFFFF"]; // White for light mode
 
   const handlePress = () => {
-    safeRouter.navigate("/(tabs)/dashboard/tabs/train");
+    safeRouter.navigate("/dashboard/tabs/train");
   };
 
   return (

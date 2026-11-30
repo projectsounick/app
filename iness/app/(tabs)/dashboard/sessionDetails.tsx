@@ -18,6 +18,7 @@ import { fetchWrapper } from "@/src/helpers/fetchWrapper";
 import { config } from "@/src/shared/config";
 import SessionHealthOverview from "@/src/modules/SessionHealthOverview";
 import { calendarUtils } from "@/src/utils/calendarUtils";
+import FeedbackModal from "@/src/Modals/SessionFeedbackModal";
 
 const baseUrl = `${config.apiUrl}/api`;
 
@@ -48,6 +49,7 @@ function SessionDetails() {
   const [updating, setUpdating] = useState(false);
   const [showNotesInput, setShowNotesInput] = useState(false);
   const [sessionNotes, setSessionNotes] = useState("");
+  const [showFeedbackModal, setShowFeedbackModal] = useState(false);
 
   const fetchSessionDetails = useCallback(async () => {
     try {
@@ -354,8 +356,49 @@ function SessionDetails() {
           )}
         </View>
 
-        {/* Feedback */}
-        {session.sessionFeedback && (
+        {/* Feedback Section */}
+        {session.sessionStatus === "completed" && (
+          <View style={styles.card}>
+            <View style={[styles.cardHeader, { justifyContent: "space-between" }]}>
+              <View style={{ flexDirection: "row", alignItems: "center" }}>
+                <Ionicons name="star" size={24} color={theme.colors.text} />
+                <Text style={styles.cardTitle}>Client Feedback</Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setShowFeedbackModal(true)}
+                activeOpacity={0.8}
+                style={{
+                  backgroundColor: theme.colors.success,
+                  borderRadius: 20,
+                  paddingVertical: 6,
+                  paddingHorizontal: 12,
+                  flexDirection: "row",
+                  alignItems: "center",
+                }}
+              >
+                <Ionicons
+                  name="chatbubble-ellipses"
+                  size={14}
+                  color="#FFFFFF"
+                  style={{ marginRight: 6 }}
+                />
+                <Text
+                  style={{
+                    color: theme.colors.textWhite,
+                    fontSize: theme.fontSizes.small,
+                    fontWeight: "600",
+                  }}
+                >
+                  {session.sessionFeedback ? "Edit" : "Add Feedback"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.feedbackText}>
+              {session.sessionFeedback || "No feedback added yet. Tap Add Feedback above."}
+            </Text>
+          </View>
+        )}
+        {session.sessionStatus !== "completed" && session.sessionFeedback && (
           <View style={styles.card}>
             <View style={styles.cardHeader}>
               <Ionicons name="star" size={24} color={theme.colors.text} />
@@ -431,6 +474,12 @@ function SessionDetails() {
           )}
         </View>
       </ScrollView>
+      <FeedbackModal
+        visible={showFeedbackModal}
+        onClose={() => setShowFeedbackModal(false)}
+        currentSession={session}
+        setCurrentSession={setSession}
+      />
     </SafeAreaView>
   );
 }

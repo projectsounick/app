@@ -7,6 +7,22 @@ const NAVIGATION_LOCK_MS = 750;
 
 let nextAllowedNavigationAt = 0;
 
+function sanitizeRouteArg<T>(arg: T): T {
+  if (typeof arg === "string") {
+    return arg.replace("/(tabs)/", "/").replace("/(tabs)", "") as unknown as T;
+  }
+  if (arg && typeof arg === "object" && "pathname" in (arg as any)) {
+    const obj = arg as any;
+    if (typeof obj.pathname === "string") {
+      return {
+        ...obj,
+        pathname: obj.pathname.replace("/(tabs)/", "/").replace("/(tabs)", ""),
+      } as unknown as T;
+    }
+  }
+  return arg;
+}
+
 function runGuarded(action: () => void): boolean {
   const now = Date.now();
   if (now < nextAllowedNavigationAt) {
@@ -19,7 +35,8 @@ function runGuarded(action: () => void): boolean {
     return true;
   } catch (error) {
     nextAllowedNavigationAt = 0;
-    throw error;
+    console.warn("safeRouter navigation error:", error);
+    return false;
   }
 }
 
@@ -36,14 +53,20 @@ type ReplaceArgs = Parameters<ImperativeRouter["replace"]>;
  * rapid follow-up actions while the current transition starts.
  */
 export const safeRouter = {
-  navigate: (...args: NavigateArgs) =>
-    runGuarded(() => nativeRouter.navigate(...args)),
+  navigate: (...args: NavigateArgs) => {
+    const sanitizedArgs = args.map(sanitizeRouteArg) as NavigateArgs;
+    return runGuarded(() => nativeRouter.navigate(...sanitizedArgs));
+  },
 
-  push: (...args: PushArgs) =>
-    runGuarded(() => nativeRouter.push(...args)),
+  push: (...args: PushArgs) => {
+    const sanitizedArgs = args.map(sanitizeRouteArg) as PushArgs;
+    return runGuarded(() => nativeRouter.push(...sanitizedArgs));
+  },
 
-  replace: (...args: ReplaceArgs) =>
-    runGuarded(() => nativeRouter.replace(...args)),
+  replace: (...args: ReplaceArgs) => {
+    const sanitizedArgs = args.map(sanitizeRouteArg) as ReplaceArgs;
+    return runGuarded(() => nativeRouter.replace(...sanitizedArgs));
+  },
 
   back: () => runGuarded(() => nativeRouter.back()),
 

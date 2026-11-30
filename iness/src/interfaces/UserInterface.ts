@@ -50,6 +50,7 @@ interface UserData {
   darkMode?: boolean;
   darkModeModalShown?: boolean;
   dismissedPromoVideoNumber?: number;
+  aiConsent?: boolean;
 }
 
 export type { UserData };

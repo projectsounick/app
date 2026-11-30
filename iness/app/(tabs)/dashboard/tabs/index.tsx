@@ -96,11 +96,9 @@ const YourComponent = () => {
   useEffect(() => {
     const fetchUserData = async () => {
       try {
-        const [userStr, emailDismissed, healthReportDismissed, healthReportUploaded] = await Promise.all([
+        const [userStr, emailDismissed] = await Promise.all([
           AsyncStorage.getItem("user"),
           AsyncStorage.getItem("emailPromptDismissed"),
-          AsyncStorage.getItem("healthReportDismissed"),
-          AsyncStorage.getItem("healthReportUploaded"),
         ]);
 
         if (userStr) {
@@ -114,10 +112,6 @@ const YourComponent = () => {
           
           if (needsEmail && !emailDismissed) {
             setShowEmailPrompt(true);
-          }
-
-          if (user.healthReport == null && !healthReportDismissed && !healthReportUploaded) {
-            setModalVisible(true); // show the modal only once if not uploaded or dismissed
           }
         }
       } catch {
@@ -152,7 +146,7 @@ const YourComponent = () => {
       // Low priority - loads progressively without blocking initial UI paint
       {
         sliceKey: "session" as SliceKey,
-        fetchFunction: () => sessionService.getSessions(undefined, undefined, 5),
+        fetchFunction: () => sessionService.getSessions(undefined, undefined, 20),
         priority: "low" as const,
         enableCache: true,
         cacheTTL: 5 * 60 * 1000,
@@ -372,12 +366,6 @@ const YourComponent = () => {
         />
       )}
 
-      {modalVisible && (
-        <HealthReportUploader
-          modalVisible={modalVisible}
-          setModalVisible={setModalVisible}
-        />
-      )}
       <NotificationPermissionModal />
       <VideoPromotionModal />
 

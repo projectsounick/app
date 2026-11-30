@@ -213,7 +213,7 @@ const FitnessGoalsCard = () => {
             alignItems: "center",
             justifyContent: "center",
           }}
-          onPress={() => safeRouter.navigate("/(tabs)/dashboard/track")}
+          onPress={() => safeRouter.navigate("/dashboard/track")}
         >
           <Text
             style={{

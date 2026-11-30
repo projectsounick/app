@@ -204,7 +204,7 @@ export default function ProactiveBriefingCard() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            onPress={() => safeRouter.push("/(tabs)/dashboard/tabs/ai" as any)}
+            onPress={() => safeRouter.navigate("/dashboard/tabs/ai" as any)}
             style={styles.secondaryActionBtn}
             activeOpacity={0.8}
           >

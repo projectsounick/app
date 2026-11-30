@@ -262,7 +262,7 @@ const TestimonialsCarousel = memo(() => {
 
         <TouchableOpacity
           style={styles.seeAllButton}
-          onPress={() => safeRouter.navigate("/(tabs)/dashboard/testimonials")}
+          onPress={() => safeRouter.navigate("/dashboard/testimonials")}
           accessibilityRole="button"
           accessibilityLabel="See all testimonials"
         >

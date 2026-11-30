@@ -9,7 +9,7 @@ export function handleAppShortcut(urlOrType?: string | null): boolean {
   // Water shortcut
   if (clean.includes("water") || clean === "log_water") {
     try {
-      safeRouter.push("/(tabs)/dashboard/tabs");
+      safeRouter.navigate("/dashboard/tabs");
       setTimeout(() => {
         eventBus.emit("openTrackerModal", "water");
       }, 500);
@@ -29,7 +29,7 @@ export function handleAppShortcut(urlOrType?: string | null): boolean {
     clean === "log_meal"
   ) {
     try {
-      safeRouter.push("/(tabs)/dashboard/tabs");
+      safeRouter.navigate("/dashboard/tabs");
       setTimeout(() => {
         eventBus.emit("open-meal-logging");
       }, 600);
@@ -49,10 +49,36 @@ export function handleAppShortcut(urlOrType?: string | null): boolean {
     }
   }
 
+  // Steps shortcut
+  if (clean.includes("step") || clean === "log_steps") {
+    try {
+      safeRouter.navigate("/dashboard/tabs");
+      setTimeout(() => {
+        eventBus.emit("openTrackerModal", "steps");
+      }, 500);
+      return true;
+    } catch (e) {
+      console.warn("Failed to navigate to steps tracker:", e);
+    }
+  }
+
+  // Sleep shortcut
+  if (clean.includes("sleep") || clean === "log_sleep") {
+    try {
+      safeRouter.navigate("/dashboard/tabs");
+      setTimeout(() => {
+        eventBus.emit("openTrackerModal", "sleep");
+      }, 500);
+      return true;
+    } catch (e) {
+      console.warn("Failed to navigate to sleep tracker:", e);
+    }
+  }
+
   // AI Coach shortcut
   if (clean.includes("ai") || clean === "ask_ai") {
     try {
-      safeRouter.push("/(tabs)/dashboard/tabs/ai" as any);
+      safeRouter.navigate("/dashboard/tabs/ai" as any);
       return true;
     } catch (e) {
       console.warn("Failed to navigate to AI Coach:", e);

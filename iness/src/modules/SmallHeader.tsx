@@ -211,7 +211,7 @@ export default function SmallHeader({
                     alignItems: "center",
                     marginBottom: 2,
                   }}
-                  onPress={() => safeRouter.navigate("/(tabs)/dashboard/trackWeight")}
+                  onPress={() => safeRouter.navigate("/dashboard/trackWeight")}
                   accessibilityRole="button"
                   accessibilityLabel={`Current weight ${parseFloat(weight.toString()).toFixed(1)} kilograms`}
                   accessibilityHint="Opens weight tracking"

@@ -135,21 +135,36 @@ export default function RootLayout() {
               let screen = "/dashboard/tabs";
               let params: Record<string, any> = (data.params as Record<string, any>) || {};
 
-              if (data.type === "water_reminder") {
+              if (data.type === "water_reminder" || data.type === "water") {
                 handleAppShortcut("log_water");
                 return;
               } else if (data.type === "meal_reminder" || data.type === "snap_meal" || data.type === "meal") {
                 handleAppShortcut("log_meal");
                 return;
+              } else if (data.type === "steps_reminder" || data.type === "steps") {
+                handleAppShortcut("log_steps");
+                return;
+              } else if (data.type === "workout_reminder" || data.type === "workout" || data.type === "plan" || data.type === "plan_assign" || data.type === "plan_expire") {
+                screen = "/dashboard/activeManualPlan";
               } else if (data.type === "support_message") {
                 screen = "/dashboard/supportchat";
-              } else if (data.type === "post_like" || data.type === "comment") {
+              } else if (data.type === "post_like" || data.type === "comment" || data.type === "story_reply" || data.type === "story_reaction" || data.type === "post_deleted") {
                 screen = "/dashboard/tabs/feed";
               } else if (data.type === "session" || data.type === "session_feedback") {
                 screen = "/dashboard/tabs";
                 if (data.sessionId) {
                   params.sessionId = data.sessionId;
                 }
+              } else if (data.type === "blog") {
+                const blogId = (data as any).blogId || (data as any).params?.blogId;
+                if (blogId) {
+                  screen = "/dashboard/blogdetails";
+                  params = { blogId };
+                } else {
+                  screen = "/dashboard/tabs";
+                }
+              } else if (data.type === "podcast") {
+                screen = "/dashboard/media";
               } else if (data.type === "trainer_chat") {
                 screen = "/dashboard/trainerchat";
                 // Include trainer chat params if available
@@ -262,21 +277,36 @@ export default function RootLayout() {
             let screen = "/dashboard/tabs";
             let params: Record<string, any> = data.params || {};
 
-            if (data.type === "water_reminder") {
+            if (data.type === "water_reminder" || data.type === "water") {
               handleAppShortcut("log_water");
               return;
             } else if (data.type === "meal_reminder" || data.type === "snap_meal" || data.type === "meal") {
               handleAppShortcut("log_meal");
               return;
+            } else if (data.type === "steps_reminder" || data.type === "steps") {
+              handleAppShortcut("log_steps");
+              return;
+            } else if (data.type === "workout_reminder" || data.type === "workout" || data.type === "plan" || data.type === "plan_assign" || data.type === "plan_expire") {
+              screen = "/dashboard/activeManualPlan";
             } else if (data.type === "support_message") {
               screen = "/dashboard/supportchat";
-            } else if (data.type === "post_like" || data.type === "comment") {
+            } else if (data.type === "post_like" || data.type === "comment" || data.type === "story_reply" || data.type === "story_reaction" || data.type === "post_deleted") {
               screen = "/dashboard/tabs/feed";
             } else if (data.type === "session" || data.type === "session_feedback") {
               screen = "/dashboard/tabs";
               if (data.sessionId) {
                 params.sessionId = data.sessionId;
               }
+            } else if (data.type === "blog") {
+              const blogId = (data as any).blogId || (data as any).params?.blogId;
+              if (blogId) {
+                screen = "/dashboard/blogdetails";
+                params = { blogId };
+              } else {
+                screen = "/dashboard/tabs";
+              }
+            } else if (data.type === "podcast") {
+              screen = "/dashboard/media";
             } else if (data.type === "trainer_chat") {
               screen = "/dashboard/trainerchat";
               // Include trainer chat params if available

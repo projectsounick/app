@@ -243,7 +243,7 @@ export default function SessionWorkoutTrackingScreen() {
         : `Hi ${effectiveTrainerName}! Regarding today's workout session (${workoutItems.length} exercises)...`;
 
       safeRouter.navigate({
-        pathname: "/(tabs)/dashboard/trainerchat" as any,
+        pathname: "/dashboard/trainerchat" as any,
         params: {
           chatId,
           trainerId: effectiveTrainerId,

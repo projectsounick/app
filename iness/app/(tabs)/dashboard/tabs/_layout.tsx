@@ -52,7 +52,7 @@ export default function DashboardLayout() {
 
       if (!isHome) {
         // Return to Home tab from any other tab
-        router.replace("/(tabs)/dashboard/tabs");
+        router.replace("/dashboard/tabs");
         return true;
       }
 

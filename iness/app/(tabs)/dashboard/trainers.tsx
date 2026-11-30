@@ -191,7 +191,7 @@ export default function TrainersScreen() {
                                 const userId = loggedUser.data._id;
                                 const chatId = `${userId}-${trainer._id}`;
                                 safeRouter.navigate({
-                                  pathname: "/(tabs)/dashboard/trainerchat",
+                                  pathname: "/dashboard/trainerchat",
                                   params: { chatId, trainerName: trainer.name, trainerId: trainer._id },
                                 });
                               }
@@ -257,7 +257,7 @@ export default function TrainersScreen() {
                                 const userId = loggedUser.data._id;
                                 const chatId = `${userId}-${trainer._id}`;
                                 safeRouter.navigate({
-                                  pathname: "/(tabs)/dashboard/trainerchat",
+                                  pathname: "/dashboard/trainerchat",
                                   params: { chatId, trainerName: trainer.name, trainerId: trainer._id },
                                 });
                               }

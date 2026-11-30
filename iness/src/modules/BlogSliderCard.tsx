@@ -106,7 +106,7 @@ function BlogSliderCard() {
           <TouchableOpacity
             onPress={() =>
               safeRouter.navigate({
-                pathname: "/(tabs)/dashboard/blogdetails",
+                pathname: "/dashboard/blogdetails",
                 params: { id: item._id },
               })
             }

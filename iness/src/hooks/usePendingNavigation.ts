@@ -194,15 +194,28 @@ export const usePendingNavigation = (loading: boolean) => {
           (notificationData.type === "support_message"
             ? "/dashboard/supportchat"
             : notificationData.type === "post_like" ||
-              notificationData.type === "comment"
+              notificationData.type === "comment" ||
+              notificationData.type === "story_reply" ||
+              notificationData.type === "story_reaction" ||
+              notificationData.type === "post_deleted"
             ? "/dashboard/tabs/feed"
             : notificationData.type === "session"
             ? "/dashboard/tabs"
+            : notificationData.type === "session_feedback"
+            ? "/dashboard/tabs"
+            : notificationData.type === "workout_reminder" ||
+              notificationData.type === "workout" ||
+              notificationData.type === "plan" ||
+              notificationData.type === "plan_assign" ||
+              notificationData.type === "plan_expire"
+            ? "/dashboard/activeManualPlan"
             : notificationData.type === "trainer_chat"
             ? "/dashboard/trainerchat"
             : null);
 
         // Check if we're already on the target screen
+        // NOTE: For "session" and "session_feedback", even if already on dashboard home,
+        // we MUST NOT early-return because we need to trigger opening the calendar / feedback modal!
         if (targetScreen) {
           if (
             notificationData.type === "support_message" &&
@@ -214,8 +227,23 @@ export const usePendingNavigation = (loading: boolean) => {
           }
           if (
             (notificationData.type === "post_like" ||
-              notificationData.type === "comment") &&
+              notificationData.type === "comment" ||
+              notificationData.type === "story_reply" ||
+              notificationData.type === "story_reaction" ||
+              notificationData.type === "post_deleted") &&
             currentPath.includes("/feed")
+          ) {
+            clearPendingNavigation();
+            setNavigationProcessing(false);
+            return;
+          }
+          if (
+            (notificationData.type === "workout_reminder" ||
+              notificationData.type === "workout" ||
+              notificationData.type === "plan" ||
+              notificationData.type === "plan_assign" ||
+              notificationData.type === "plan_expire") &&
+            currentPath.includes("/activeManualPlan")
           ) {
             clearPendingNavigation();
             setNavigationProcessing(false);

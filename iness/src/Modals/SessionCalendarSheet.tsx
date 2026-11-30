@@ -6,6 +6,7 @@ import useGetDataHook from "@/hooks/useFetchHook";
 import { sessionService } from "../services/sessionService";
 import { useGlobalTheme, useTheme } from "@/src/Theme/ThemeContext";
 import SessionCalendarContent from "@/src/Components/SessionCalendar/SessionCalendarContent";
+import FeedbackModal from "@/src/Modals/SessionFeedbackModal";
 import { Session } from "@/src/interfaces/sessionInterface";
 
 interface SessionCalendarSheetProps {
@@ -25,8 +26,10 @@ function SessionCalendarSheet({
   isVisible,
   onClose,
   setCurrentSession,
+  currentSession,
   setShowFeedbackModal,
 }: SessionCalendarSheetProps) {
+  const [internalFeedbackModalVisible, setInternalFeedbackModalVisible] = React.useState(false);
   const theme = useGlobalTheme();
   const { isDark } = useTheme();
   const styles = getStyles(theme, isDark);
@@ -38,37 +41,52 @@ function SessionCalendarSheet({
     sessionService.getSessions
   );
 
+  const handleOpenFeedback = (show: boolean) => {
+    setShowFeedbackModal(show);
+    setInternalFeedbackModalVisible(show);
+  };
+
   return (
-    <Modal
-      visible={isVisible}
-      animationType="slide"
-      transparent
-      onRequestClose={onClose}
-    >
-      <TouchableOpacity
-        activeOpacity={1}
-        style={styles.backdrop}
-        onPress={onClose}
+    <>
+      <Modal
+        visible={isVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={onClose}
       >
-        <View
-          style={styles.bottomSheetContainer}
-          onStartShouldSetResponder={() => true}
+        <TouchableOpacity
+          activeOpacity={1}
+          style={styles.backdrop}
+          onPress={onClose}
         >
-          <SessionCalendarContent
-            sessionData={sessionData ?? undefined}
-            loading={loading}
-            error={error}
-            initialDate={calendarInitialDate}
-            onClose={onClose}
-            onRetry={() => {
-              void fetchData();
-            }}
-            setCurrentSession={setCurrentSession}
-            setShowFeedbackModal={setShowFeedbackModal}
-          />
-        </View>
-      </TouchableOpacity>
-    </Modal>
+          <View
+            style={styles.bottomSheetContainer}
+            onStartShouldSetResponder={() => true}
+          >
+            <SessionCalendarContent
+              sessionData={sessionData ?? undefined}
+              loading={loading}
+              error={error}
+              initialDate={calendarInitialDate}
+              onClose={onClose}
+              onRetry={() => {
+                void fetchData();
+              }}
+              setCurrentSession={setCurrentSession}
+              setShowFeedbackModal={handleOpenFeedback}
+            />
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Render FeedbackModal inside CalendarSheet hierarchy as well so it reliably displays over the calendar */}
+      <FeedbackModal
+        visible={internalFeedbackModalVisible}
+        onClose={() => handleOpenFeedback(false)}
+        currentSession={currentSession}
+        setCurrentSession={setCurrentSession}
+      />
+    </>
   );
 }
 

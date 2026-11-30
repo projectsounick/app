@@ -170,7 +170,7 @@ const OnboardingHeight = ({ onNext }: { onNext: () => void }) => {
                 color={theme.colors.success}
               />
               <Text style={styles.infoText}>
-                Height helps us calculate your ideal weight range and customize workout intensity
+                Height helps us calculate your BMI and personalize training intensities in accordance with World Health Organization (WHO) benchmarks.
               </Text>
             </View>
           </ScrollView>

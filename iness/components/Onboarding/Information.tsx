@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from "react";
+import React, { useRef, useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -8,9 +8,11 @@ import {
   Animated,
   Dimensions,
   ScrollView,
+  Linking,
 } from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useGlobalTheme } from "@/src/Theme/ThemeContext";
+import MedicalCitationsModal from "@/src/Modals/MedicalCitationsModal";
 
 const { height } = Dimensions.get("window");
 
@@ -30,7 +32,7 @@ const infoItems = [
   },
   {
     icon: "shield-check",
-    text: "Medical history helps avoid risky exercises and keeps your plan safe and effective.",
+    text: "Health & exercise history helps avoid risky movements and keeps your customized workout plan safe and effective.",
   },
   {
     icon: "food-apple",
@@ -44,6 +46,7 @@ export default function OnboardingInfoModal({
 }: Props) {
   const theme = useGlobalTheme();
   const slideAnim = useRef(new Animated.Value(height)).current;
+  const [citationsModalVisible, setCitationsModalVisible] = useState(false);
 
   useEffect(() => {
     if (showIntroModal) {
@@ -96,6 +99,40 @@ export default function OnboardingInfoModal({
             </TouchableOpacity>
           </View>
 
+          {/* Top Medical & Scientific Sources Banner */}
+          <TouchableOpacity
+            style={[
+              styles.topCitationsBanner,
+              {
+                backgroundColor: `${theme.colors.secondPrimary}10`,
+                borderColor: `${theme.colors.secondPrimary}28`,
+              },
+            ]}
+            onPress={() => setCitationsModalVisible(true)}
+            activeOpacity={0.75}
+          >
+            <View style={styles.topCitationsLeft}>
+              <MaterialCommunityIcons
+                name="book-open-outline"
+                size={16}
+                color={theme.colors.secondPrimary}
+              />
+              <Text style={[styles.topCitationsText, { color: theme.colors.text }]}>
+                Health Standards & Medical Citations
+              </Text>
+            </View>
+            <View style={styles.topCitationsRight}>
+              <Text style={[styles.topCitationsAction, { color: theme.colors.secondPrimary }]}>
+                Read sources
+              </Text>
+              <Ionicons
+                name="chevron-forward"
+                size={14}
+                color={theme.colors.secondPrimary}
+              />
+            </View>
+          </TouchableOpacity>
+
           {infoItems.map((item, index) => (
             <View key={index} style={styles.infoCard}>
               <View style={styles.iconContainer}>
@@ -105,7 +142,9 @@ export default function OnboardingInfoModal({
                   color={theme.colors.secondPrimary}
                 />
               </View>
-              <Text style={styles.infoText}>{item.text}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.infoText}>{item.text}</Text>
+              </View>
             </View>
           ))}
 
@@ -137,6 +176,12 @@ export default function OnboardingInfoModal({
           </TouchableOpacity>
         </View>
       </Animated.View>
+
+      {/* Full Citations Modal */}
+      <MedicalCitationsModal
+        visible={citationsModalVisible}
+        onClose={() => setCitationsModalVisible(false)}
+      />
     </Modal>
   );
 }
@@ -210,11 +255,42 @@ const getStyles = (theme: any) => StyleSheet.create({
     backgroundColor: theme.colors.backgroundCardLight, // Purple tint background
   },
   infoText: {
-    flex: 1,
     fontSize: 14,
     lineHeight: 21,
     color: theme.colors.textSecondary,
     fontFamily: theme.fonts.regular,
+  },
+  topCitationsBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 16,
+  },
+  topCitationsLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flex: 1,
+  },
+  topCitationsText: {
+    fontSize: 12,
+    fontWeight: "600",
+    fontFamily: theme.fonts.medium,
+  },
+  topCitationsRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    marginLeft: 8,
+  },
+  topCitationsAction: {
+    fontSize: 12,
+    fontWeight: "600",
+    fontFamily: theme.fonts.medium,
   },
   disclaimer: {
     flexDirection: "row",
