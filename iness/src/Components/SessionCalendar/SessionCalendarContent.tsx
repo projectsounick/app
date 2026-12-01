@@ -28,9 +28,13 @@ export interface SessionCalendarContentProps {
   /** Session list from API (active only is filtered inside) */
   sessionData: any[] | null | undefined;
   loading: boolean;
+  loadingMore?: boolean;
   error?: string | null;
   /** When set, open directly to this day's sessions (YYYY-MM-DD) */
   initialDate: string | null;
+  /** Currently visible calendar month (YYYY-MM-DD) */
+  visibleMonth?: string;
+  onMonthChange?: (date: DateData) => void;
   onClose: () => void;
   onRetry?: () => void;
   setCurrentSession: (session: Session | null) => void;
@@ -44,8 +48,11 @@ export interface SessionCalendarContentProps {
 function SessionCalendarContent({
   sessionData,
   loading,
+  loadingMore = false,
   error,
   initialDate,
+  visibleMonth,
+  onMonthChange,
   onClose,
   onRetry,
   setCurrentSession,
@@ -663,11 +670,38 @@ function SessionCalendarContent({
       ) : null}
 
       {!loading && !error && !selectedDate && sessionData && (
-        <Calendar
-          current={new Date().toISOString().slice(0, 10)}
-          markingType="custom"
-          markedDates={markedDates}
-          onDayPress={onDayPress}
+        <>
+          {loadingMore ? (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                paddingVertical: 6,
+              }}
+            >
+              <ActivityIndicator
+                size="small"
+                color={theme.colors.secondPrimary}
+                style={{ marginRight: 8 }}
+              />
+              <Text
+                style={{
+                  color: theme.colors.textSecondary,
+                  fontSize: 12,
+                  fontWeight: "500",
+                }}
+              >
+                Loading sessions...
+              </Text>
+            </View>
+          ) : null}
+          <Calendar
+            current={visibleMonth || initialDate || new Date().toISOString().slice(0, 10)}
+            markingType="custom"
+            markedDates={markedDates}
+            onDayPress={onDayPress}
+            onMonthChange={onMonthChange}
           dayComponent={({ date, state, marking }: any) => {
             if (!date) return null;
             const isSelected = date.dateString === selectedDate;
@@ -762,6 +796,7 @@ function SessionCalendarContent({
           }}
           style={{ marginBottom: 10 }}
         />
+        </>
       )}
 
       {!loading && !error && selectedDate && selectedSessions && (

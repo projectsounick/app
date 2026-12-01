@@ -16,7 +16,9 @@ export const sessionService = {
 async function getSessions(
   activePlanId?: string,
   activeServiceId?: string,
-  limit?: number
+  limit?: number,
+  startDate?: string,
+  endDate?: string
 ): Promise<ApiResponseInterface> {
   try {
     let url = `${baseUrl}/get-sessions`;
@@ -30,6 +32,12 @@ async function getSessions(
     params.push(`isActive=true`);
     if (limit) {
       params.push(`limit=${encodeURIComponent(String(limit))}`);
+    }
+    if (startDate) {
+      params.push(`startDate=${encodeURIComponent(startDate)}`);
+    }
+    if (endDate) {
+      params.push(`endDate=${encodeURIComponent(endDate)}`);
     }
 
     url += `?${params.join("&")}`;
