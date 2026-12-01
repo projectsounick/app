@@ -15,7 +15,7 @@
       "icon": "./assets/images/logonew.png",
       "supportsTablet": false,
       "bundleIdentifier": "com.iness.fitness",
-      "buildNumber": "109",
+      "buildNumber": "111",
       "usesAppleSignIn": true,
       "infoPlist": {
         "UIRequiresFullScreen": true,
